@@ -1,0 +1,14 @@
+diff --git a/mm/page_reporting.c b/mm/page_reporting.c
+index 5c4b1fb..f0bb2bc 100644
+--- a/mm/page_reporting.c
++++ b/mm/page_reporting.c
+@@ -338,7 +338,8 @@ int page_reporting_register(struct page_reporting_dev_info *prdev)
+ 	 * Update the page reporting order if it's specified by driver.
+ 	 * Otherwise, it falls back to @pageblock_order.
+ 	 */
+-	page_reporting_order = prdev->order ? : pageblock_order;
++	if (page_reporting_order == MAX_ORDER) /* respect cmdline */
++		page_reporting_order = prdev->order ? : pageblock_order;
+ 
+ 	/* initialize state and work structures */
+ 	atomic_set(&prdev->state, PAGE_REPORTING_IDLE);

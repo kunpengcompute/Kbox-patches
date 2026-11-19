@@ -1,0 +1,78 @@
+Subject: [PATCH] drop static_eth host script and init service
+
+方案3：网络改由 EthernetTracker/IpClient 通过 DHCP 管理，
+static_eth.sh 用 ip 命令绕过框架并与之争抢 eth1 的地址/路由，必须移除。
+
+diff --git a/envd/static_eth.rc b/envd/static_eth.rc
+deleted file mode 100644
+index 0b9a7be30..000000000
+--- a/envd/static_eth.rc
++++ /dev/null
+@@ -1,9 +0,0 @@
+-service static_eth /system/bin/sh /vendor/bin/static_eth.sh
+-    class main
+-    user root
+-    group root net_admin
+-    seclabel u:r:su:s0
+-    disabled
+-
+-on property:sys.boot_completed=1
+-    start static_eth
+diff --git a/envd/static_eth.sh b/envd/static_eth.sh
+deleted file mode 100644
+index ed9959c9f..000000000
+--- a/envd/static_eth.sh
++++ /dev/null
+@@ -1,36 +0,0 @@
+-#!/system/bin/sh
+-DEV=eth1
+-TABLE=200
+-
+-# Initialize the boot proxy once without blocking eth1 maintenance.
+-(
+-    # 5) HTTP 代理：从内核命令行 androidboot.http_proxy=ip:port 读取
+-    #    若存在则写入 SettingsProvider，实现开机自配置
+-    #    实例启动时通过 --extra_kernel_cmdline="... androidboot.http_proxy=10.0.2.2:8080" 传入
+-    PROXY=$(getprop ro.boot.http_proxy)
+-    if [ -n "$PROXY" ]; then
+-        settings put global http_proxy "$PROXY"
+-    fi
+-) &
+-
+-while true; do
+-    # 1) IP / 掩码 / 广播
+-    if ! ip addr show dev $DEV 2>/dev/null | grep -q "169.254.0.21"; then
+-        ip addr flush dev $DEV 2>/dev/null
+-        ip addr add 169.254.0.21/30 broadcast 169.254.0.23 dev $DEV 2>/dev/null
+-        ip link set $DEV up 2>/dev/null
+-    fi
+-    # 2) 自定义表内的链路路由
+-    if ! ip route show table $TABLE 2>/dev/null | grep -q "169.254.0.20/30"; then
+-        ip route add 169.254.0.20/30 dev $DEV scope link table $TABLE 2>/dev/null
+-    fi
+-    # 3) 自定义表内的默认网关
+-    if ! ip route show table $TABLE 2>/dev/null | grep -q "default via 169.254.0.22"; then
+-        ip route add default via 169.254.0.22 dev $DEV table $TABLE 2>/dev/null
+-    fi
+-    # 4) ip rule：源 .21 的流量查 table 200
+-    if ! ip rule 2>/dev/null | grep -q "from 169.254.0.21 lookup $TABLE"; then
+-        ip rule add priority 9999 from 169.254.0.21/32 lookup $TABLE 2>/dev/null
+-    fi
+-    sleep 5
+-done
+diff --git a/shared/device.mk b/shared/device.mk
+index 70825b358..29aa84f9b 100644
+--- a/shared/device.mk
++++ b/shared/device.mk
+@@ -602,11 +602,4 @@ PRODUCT_COPY_FILES += \
+     device/google/cuttlefish/envd/start-envd-init.sh:$(TARGET_COPY_OUT_VENDOR)/bin/start-envd-init.sh \
+     device/google/cuttlefish/envd/envd.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/envd.rc
+ 
+-# [STATIC_ETH] 静态网络配置脚本和 init 服务，在 boot_completed 后由 init 自动拉起
+-# 通过 ip 命令设置 eth1 的静态 IP 地址、路由表和策略路由
+-# 放入 vendor 分区遵循通用系统镜像的路径约束要求
+-PRODUCT_COPY_FILES += \
+-    device/google/cuttlefish/envd/static_eth.sh:$(TARGET_COPY_OUT_VENDOR)/bin/static_eth.sh \
+-    device/google/cuttlefish/envd/static_eth.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/static_eth.rc
+-
+ TARGET_BOARD_FASTBOOT_INFO_FILE = device/google/cuttlefish/shared/fastboot-info.txt

@@ -1,0 +1,33 @@
+diff --git a/boot/android_bootloader_oemlock.c b/boot/android_bootloader_oemlock.c
+index 0e5dbea9..8da09a77 100644
+--- a/boot/android_bootloader_oemlock.c
++++ b/boot/android_bootloader_oemlock.c
+@@ -43,21 +43,13 @@ static struct udevice* get_console(void)
+ 
+ static int oemlock_get_field(enum oemlock_field field)
+ {
+-	struct udevice *console = get_console();
+-	if (console == NULL) {
+-		return -EINVAL;
+-	}
+-
+-	bool response = false;
+-	int ret = android_bootloader_request_response(console, field,
+-						      NULL, 0,
+-						      &response, sizeof(response));
+-	if (ret != 0) {
+-		log_err("Failed to get oemlock value for field: %d status: %d\n", field, ret);
+-		return -EINVAL;
+-	}
+-
+-	return response;
++	/*
++	 * Cuttlefish can boot without secure_env, in which case there is no
++	 * oemlock service on the virtio console. Report the device as unlocked
++	 * and unlockable instead of blocking on a request that will never be
++	 * answered.
++	 */
++	return field == ALLOWED;
+ }
+ 
+ static int oemlock_set_field(enum oemlock_field field, bool value)

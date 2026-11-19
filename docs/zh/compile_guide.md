@@ -1,0 +1,190 @@
+# 编译指南
+
+本文说明如何从AOSP源码编译Cuttlefish的安卓镜像与Host工具包，包括guest内的`envd` daemon。Host环境部署与实例启动请参见《[用户指南](user_guide.md)》。
+
+## 1 硬件环境要求
+
+安卓镜像的编译仅支持在x86服务器下进行，服务器要求的操作系统为Ubuntu 22.04 LTS，编译前请确保您的硬件环境满足要求。服务器需有访问外网权限，以方便下载OS镜像。
+
+## 2 软件环境要求
+
+安装编译环境所需依赖包：
+
+```shell
+sudo apt-get install libgl1-mesa-dev g++-multilib git flex bison gperf build-essential
+sudo apt-get install tofrodos python3-markdown xsltproc dpkg-dev libsdl1.2-dev
+sudo apt-get install git-core gnupg zip curl zlib1g-dev gcc-multilib glslang-tools
+sudo apt-get install libc6-dev-i386 libx11-dev libncurses5-dev lib32ncurses5-dev x11proto-core-dev
+sudo apt-get install libxml2-utils unzip m4 lib32z-dev ccache libssl-dev gettext python3-mako libncurses5
+sudo apt-get install python3-chardet python3-markupsafe python3-packaging python3-pkg-resources python3-pygments
+sudo apt-get install python3-pyparsing python3-six python3-yaml python2 python2.7
+sudo apt-get install python3 python3-apport python3-apt python3-attr python3-automat
+sudo apt-get install python3-blinker python3-certifi python3-cffi-backend
+sudo apt-get install python3-click python3-colorama python3-commandnotfound
+sudo apt-get install python3-configobj python3-constantly
+sudo apt-get install python3-cryptography python3-dbus python3-debconf
+sudo apt-get install python3-debian python3-dev python3-distro python3-distro-info
+sudo apt-get install python3-distupgrade python3-distutils python3-entrypoints
+sudo apt-get install python3-gdbm python3-gi python3-hamcrest python3-httplib2
+sudo apt-get install python3-hyperlink python3-idna python3-importlib-metadata
+sudo apt-get install python3-incremental python3-jinja2 python3-json-pointer
+sudo apt-get install python3-jsonpatch python3-jsonschema python3-jwt
+sudo apt-get install python3-keyring python3-launchpadlib python3-lazr.restfulclient
+sudo apt-get install python3-lazr.uri python3-lib2to3
+sudo apt-get install python3-more-itertools python3-nacl python3-netifaces python3-newt
+sudo apt-get install python3-oauthlib python3-openssl python3-pip
+sudo apt-get install python3-problem-report python3-pyasn1
+sudo apt-get install python3-pyasn1-modules python3-pymacaroons python3-pyrsistent
+sudo apt-get install python3-requests python3-requests-unixsocket python3-secretstorage
+sudo apt-get install python3-serial python3-service-identity
+sudo apt-get install python3-setuptools python3-simplejson
+sudo apt-get install python3-software-properties python3-systemd python3-twisted
+sudo apt-get install python3-update-manager python3-urllib3 python3-wadllib
+sudo apt-get install python3-wheel python3-zipp python3-zope.interface
+sudo apt-get install python-is-python3 ninja-build autoconf
+```
+
+## 3 源码准备
+
+1. 从清华源下载AOSP源码：
+
+   - 安卓14：`repo init -u https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/platform/manifest -b android-14.0.0_r28 --depth=1 --no-repo-verify`
+   - 安卓15：`repo init -u https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/platform/manifest -b android-15.0.0_r17 --depth=1 --no-repo-verify`
+   - 安卓16：`repo init -u https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/platform/manifest -b android-16.0.0_r4 --depth=1 --no-repo-verify`
+
+   初始化仓库完成后用`repo sync -j$(nproc)`拉取全量代码。
+
+2. 拉取BoostCPH相关代码：
+
+   ```shell
+   git clone https://gitcode.com/boostkit/Kbox-patches.git -b dev_Cuttlefish
+   cd ./Kbox-patches/patchForCuttlefish
+   ```
+
+3. 下载guest daemon二进制`envd-android-arm64`，放入`Kbox-patches/patchForCuttlefish/`下。
+
+## 4 编译安卓镜像
+
+**自动编译脚本**
+
+在`Kbox-patches/patchForCuttlefish/`目录下运行：
+
+```shell
+# 安卓14（默认）
+./build_cf.sh $AOSP_PATH
+
+# 安卓15
+./build_cf.sh $AOSP_PATH a15
+
+# 安卓16
+./build_cf.sh $AOSP_PATH a16
+```
+
+脚本会自动准备固定版本的U-Boot源码到`$AOSP_PATH/u-boot/`，应用对应版本的patch，从源码编译bootloader、拷贝envd，并执行`make dist`生成完整镜像和Host工具包。
+
+- 安卓14：编译StratoVirt bootloader。
+- 安卓15/16：编译StratoVirt bootloader，并重新编译qemu/crosvm两个bootloader，替换`device/google/cuttlefish_prebuilts/bootloader/`下的预编译`u-boot.bin`（不再对预编译二进制做patch）。
+
+`u-boot/`由脚本管理，重复构建会清理并重新应用补丁。
+
+U-Boot默认使用AOSP自带的Clang；可通过`UBOOT_CLANG_BIN=/path/to/clang/bin`指定工具链，通过`UBOOT_REPO_URL=<源码仓地址>`指定源码镜像。
+
+**编译产物与落位**
+
+产物会生成在`$AOSP_PATH/out/dist/`目录下：
+
+- `aosp_cf_arm64_only_phone-img-eng.android-build.zip`：安卓镜像包
+- `cvd-host_package.tar.gz`：Host工具包，包含本次源码编译的`etc/bootloader_aarch64/bootloader.stratovirt`；安卓15/16还包含`bootloader.qemu`和`bootloader.crosvm`
+
+把产物按部署根目录`<base>`放好（以a14为例，a15/a16同理）：
+
+```shell
+<base>/hosts/a14.tar.gz
+<base>/images/a14/aosp_cf_arm64_only_phone-img-eng.android-build.zip
+```
+
+即host包重命名为`<ver>.tar.gz`放入`<base>/hosts/`，镜像zip放入`<base>/images/<ver>/`。`deploy/cvdctl.sh`会从这两个位置自动取用产物，启动方式请参见《[用户指南](user_guide.md)》：
+
+```shell
+cd <base>/Kbox-patches
+sudo deploy/cvdctl.sh start a14
+```
+
+## 5 可选编译参数
+
+以下参数可追加在`build_cf.sh`命令末尾，可组合使用，参数说明如**表 1**所示。
+
+**表 1** build_cf.sh可选编译参数
+
+|参数|作用|默认|
+|---|---|---|
+|`--damon`|构建DAMON自定义内核（见5.1）|不开启|
+|`--trim-host-processes=true` / `--trim-host-processes=false`|是否裁剪host侧可选进程（见5.2）|`false`（保留）|
+
+### 5.1 DAMON内核构建（`--damon`）
+
+在编译安卓镜像时加`--damon`参数，自动构建带`CONFIG_DAMON_RECLAIM=y`的自定义内核并替换预编译内核，实现guest内存主动回收。支持安卓14/15/16。
+
+```shell
+./build_cf.sh $AOSP_PATH a15 --damon
+```
+
+不加`--damon`时行为与原版完全一致。
+
+内核构建脚本目录：
+
+```shell
+Kbox-patches/
+├── patchForCuttlefish/                 # Cuttlefish 侧 patch 与 build_cf.sh
+│   ├── patchForCuttlefish-a14/a15/a16/
+│   └── build_cf.sh
+└── kernelForCuttlefish/                # guest 内核构建
+    ├── apply_patches.sh                # 幂等应用源码补丁
+    ├── extract_config.sh               # 从预编译内核提取基准 config
+    ├── kernelForCuttlefish-a14/
+    │   ├── build.sh                    # 改 config、编译并替换内核
+    │   ├── modules.sh                  # 编译并替换模块
+    │   └── patches/                    # 内核源码改动
+    ├── kernelForCuttlefish-a15/
+    └── kernelForCuttlefish-a16/
+```
+
+`build_cf.sh --damon`默认使用同级目录`../kernelForCuttlefish`，可用`KERNEL_ROOT`覆盖。内核源码与编译产物分别生成在`kernelForCuttlefish/src/`、`kernelForCuttlefish/out/`（已gitignore）。
+
+DAMON内核构建涉及的Android版本、内核版本与kernel_common分支配套关系如**表 2**所示。
+
+**表 2** DAMON内核配套版本
+
+|Android版本|内核版本|kernel_common分支|`damon_reclaim.skip_anon`|
+|---|---|---|---|
+|14|6.1.23|android14-6.1-2023-05-exp|不支持（同时回收匿名页和文件页）|
+|15|6.6.30|deprecated/android15-6.6-2024-08|支持|
+|16|6.12.38|android16-6.12-2025-08|支持|
+
+>![](public_sys-resources/icon-note.gif) **说明：** 
+>
+>安卓16的trunk_staging构建实际使用6.12内核（`kernel/prebuilts/6.12/`），而非BoardConfig默认的6.6。
+
+### 5.2 host进程裁剪（`--trim-host-processes`）
+
+`--trim-host-processes=true|false`控制host侧可选的进程裁剪，默认`false`。除`run_cvd`与后端VMM（`qemu`/`stratovirt`）外，实例启动后host上保留的进程如**表 3**所示。
+
+**表 3** host进程裁剪保留范围
+
+|Android版本|`true`（裁剪）|`false`（默认）|
+|---|---|---|
+|14|`socket_vsock_proxy`|`socket_vsock_proxy`、`config_server`、`modem_simulator`|
+|15|`socket_vsock_proxy`|`socket_vsock_proxy`、`secure_env`|
+|16|`socket_vsock_proxy`|`socket_vsock_proxy`、`secure_env`|
+
+- `config_server`、`modem_simulator`仅a14提供，`true`时从host包移除。
+- 安卓14的`secure_env`裁剪是后续patch的前提，始终应用，两种模式都不保留。
+- 安卓15/16的`modem_simulator`仍在host包内，但`deploy/cvdctl.sh`启动时固定传入`--enable_modem_simulator=false`，两种模式都不启动。
+- `kernel_log_monitor`、`logcat_receiver`、`tombstone_receiver`、`echo_server`、`metrics_service`、`pica`、`openwrt`/`openwrt_control_server`、`wmediumd`、`launch_streamer`、`screen_recording_server`、`nfc_connector`、`control_env_proxy_server`等由始终生效的裁剪patch关闭，与开关无关；`netsim`/`rootcanal`、`gnss_grpc_proxy`、`adb_connector`、`webrtc`由部署脚本的启动参数关闭。
+- 安卓15/16的U-Boot `u-boot-0002-bypass-oemlock-without-secure-env.patch`始终保留：有无`secure_env`都能正常启动。
+- 部署（请参见《[用户指南](user_guide.md)》）要求使用`true`编译的产物。
+
+```shell
+./build_cf.sh $AOSP_PATH a14 --trim-host-processes=true    # 精简 host 包
+./build_cf.sh $AOSP_PATH a16 --trim-host-processes=true
+```

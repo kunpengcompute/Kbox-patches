@@ -1,0 +1,115 @@
+Subject: [PATCH] trim config_server and modem_simulator
+
+禁用两个 host 组件的 multibinding、停止下发 config_server / modem vsock 端口，
+并从 host package 中移除对应二进制。
+
+diff --git a/build/Android.bp b/build/Android.bp
+index c4a1b91e5..2eda57a52 100644
+--- a/build/Android.bp
++++ b/build/Android.bp
+@@ -54,7 +54,6 @@ cvd_host_tools = [
+     "avbtool",
+     "tcp_connector",
+     "common_crosvm",
+-    "config_server",
+     "console_forwarder",
+     "crosvm",
+     "cvd",
+@@ -94,7 +93,6 @@ cvd_host_tools = [
+     "mkenvimage_slim",
+     "mke2fs",
+     "mkuserimg_mke2fs",
+-    "modem_simulator",
+     "ms-tpm-20-ref",
+     "mcopy",
+     "mmd",
+diff --git a/host/commands/assemble_cvd/flags.cc b/host/commands/assemble_cvd/flags.cc
+index 9c4a3e15e..bf94d76df 100644
+--- a/host/commands/assemble_cvd/flags.cc
++++ b/host/commands/assemble_cvd/flags.cc
+@@ -1155,8 +1155,9 @@ Result<CuttlefishConfig> InitializeCuttlefishConfiguration(
+     instance.set_guest_enforce_security(guest_enforce_security_vec[instance_index]);
+     instance.set_pause_in_bootloader(pause_in_bootloader_vec[instance_index]);
+     instance.set_run_as_daemon(daemon_vec[instance_index]);
+-    instance.set_enable_modem_simulator(enable_modem_simulator_vec[instance_index] &&
+-                                        !enable_minimal_mode_vec[instance_index]);
++    // [PROCESS_TRIM] modem_simulator 已裁剪：强制关闭，避免向 guest 下发
++    // androidboot.modem_simulator_ports（guest rild 会因连不上而反复重试）
++    instance.set_enable_modem_simulator(false);
+     instance.set_modem_simulator_instance_number(modem_simulator_count_vec[instance_index]);
+     instance.set_modem_simulator_sim_type(modem_simulator_sim_type_vec[instance_index]);
+ 
+@@ -1210,7 +1211,9 @@ Result<CuttlefishConfig> InitializeCuttlefishConfiguration(
+ 
+     instance.set_tombstone_receiver_port(calc_vsock_port(6600));
+     instance.set_audiocontrol_server_port(9410);  /* OK to use the same port number across instances */
+-    instance.set_config_server_port(calc_vsock_port(6800));
++    // [PROCESS_TRIM] config_server 已裁剪：不再下发 vsock 端口属性，
++    // 避免 guest 侧 DeviceConfigHelper 做无意义的重试
++    // instance.set_config_server_port(calc_vsock_port(6800));
+ 
+     // gpu related settings
+     auto gpu_mode = gpu_mode_vec[instance_index];
+diff --git a/host/commands/run_cvd/launch/config_server.cpp b/host/commands/run_cvd/launch/config_server.cpp
+index 061f2ebe3..170568d5b 100644
+--- a/host/commands/run_cvd/launch/config_server.cpp
++++ b/host/commands/run_cvd/launch/config_server.cpp
+@@ -67,9 +67,11 @@ class ConfigServer : public CommandSource {
+ 
+ fruit::Component<fruit::Required<const CuttlefishConfig::InstanceSpecific>>
+ ConfigServerComponent() {
+-  return fruit::createComponent()
+-      .addMultibinding<CommandSource, ConfigServer>()
+-      .addMultibinding<SetupFeature, ConfigServer>();
++  // [PROCESS_TRIM] config_server 已裁剪：不再注册 CommandSource 和 SetupFeature，
++  // 该子进程不会被拉起，也不会创建 vsock 服务端
++  return fruit::createComponent();
++      //.addMultibinding<CommandSource, ConfigServer>()
++      //.addMultibinding<SetupFeature, ConfigServer>();
+ }
+ 
+ }  // namespace cuttlefish
+diff --git a/host/commands/run_cvd/launch/modem.cpp b/host/commands/run_cvd/launch/modem.cpp
+index 39b8b5881..58d8ace07 100644
+--- a/host/commands/run_cvd/launch/modem.cpp
++++ b/host/commands/run_cvd/launch/modem.cpp
+@@ -136,9 +136,11 @@ class ModemSimulator : public CommandSource {
+ fruit::Component<fruit::Required<const CuttlefishConfig,
+                                  const CuttlefishConfig::InstanceSpecific>>
+ launchModemComponent() {
+-  return fruit::createComponent()
+-      .addMultibinding<CommandSource, ModemSimulator>()
+-      .addMultibinding<SetupFeature, ModemSimulator>();
++  // [PROCESS_TRIM] modem_simulator 已裁剪：不再注册 CommandSource 和 SetupFeature，
++  // 该子进程不会被拉起，也不会创建 vsock 服务端
++  return fruit::createComponent();
++      //.addMultibinding<CommandSource, ModemSimulator>()
++      //.addMultibinding<SetupFeature, ModemSimulator>();
+ }
+ 
+ }  // namespace cuttlefish
+diff --git a/host/commands/run_cvd/main.cc b/host/commands/run_cvd/main.cc
+index cdaaeeade..27df01752 100644
+--- a/host/commands/run_cvd/main.cc
++++ b/host/commands/run_cvd/main.cc
+@@ -131,7 +131,9 @@ fruit::Component<> runCvdComponent(
+       .install(LaunchFastbootComponent)
+       .install(BluetoothConnectorComponent)
+       .install(UwbConnectorComponent)
+-      .install(ConfigServerComponent)
++      // [PROCESS_TRIM] ConfigServer 禁用：不再提供 DeviceConfig 服务，
++      // 显示/输入回落到默认配置，网络改由以太网 + DHCP 承担
++      //.install(ConfigServerComponent)
+       .install(ConsoleForwarderComponent)
+       // [PROCESS_TRIM] EchoServer 禁用：不需要额外 echo 服务
+       //.install(EchoServerComponent)
+@@ -154,7 +156,8 @@ fruit::Component<> runCvdComponent(
+       //.install(TombstoneReceiverComponent)
+       // [PROCESS_TRIM] WmediumdServer 禁用：不需要无线介质模拟
+       //.install(WmediumdServerComponent)
+-      .install(launchModemComponent)
++      // [PROCESS_TRIM] ModemSimulator 禁用：无蜂窝/RIL，网络走以太网
++      //.install(launchModemComponent)
+       .install(launchStreamerComponent)
+       .install(serverLoopComponent)
+       .install(validationComponent)

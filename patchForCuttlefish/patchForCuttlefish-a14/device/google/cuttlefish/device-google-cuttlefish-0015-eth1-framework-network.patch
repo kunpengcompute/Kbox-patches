@@ -1,0 +1,23 @@
+Subject: [PATCH] let ethernet interface use default network capabilities
+
+删除 config_ethernet_interfaces 对 eth1 的能力位限制，
+使 ConnectivityService 的请求能匹配到 eth1 并启动 IpClient/DHCP。
+
+diff --git a/shared/overlays/connectivity/res/values/config.xml b/shared/overlays/connectivity/res/values/config.xml
+index ead8b9535..87cf1656a 100644
+--- a/shared/overlays/connectivity/res/values/config.xml
++++ b/shared/overlays/connectivity/res/values/config.xml
+@@ -17,8 +17,11 @@
+ */
+ -->
+ <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+-    <!-- Restricting eth1 for auto/pc/phone/tv -->
++    <!-- [ETH1_NETWORK] 不再限制 eth1：让它使用框架默认能力位
++         （INTERNET / NOT_RESTRICTED / TRUSTED 等），这样 ConnectivityService
++         的网络请求才能匹配到它，EthernetNetworkFactory 才会启动 IpClient 走 DHCP。
++         原配置 eth1;11,12,14;; 缺少 NOT_RESTRICTED/NOT_VPN/NOT_VCN_MANAGED，
++         会导致以太网永远不被框架纳管。 -->
+     <string-array translatable="false" name="config_ethernet_interfaces">
+-        <item>eth1;11,12,14;;</item>
+     </string-array>
+ </resources>
