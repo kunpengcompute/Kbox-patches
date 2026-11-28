@@ -19,11 +19,11 @@
 /usr/lib/cuttlefish-common/bin/capability_query.py
 ```
 
-共 7 个文件。`capability_query.py` 是 host 包中 `assemble_cvd`、`run_cvd`、
+共 7 个文件。`capability_query.py` 是 host 包（`cvd-host_package.tar.gz`）中 `assemble_cvd`、`run_cvd`、
 `libcuttlefish_device_config.so` 的**硬编码依赖路径**，缺了它启动会报
 `Invalid vm_manager: qemu_cli`；除此之外不含其他预编译组件。
 
-`files/` 下按类别存放源文件：
+`files/` 下按类别存放 6 个源文件。第 7 个包内文件 `/usr/lib/tmpfiles.d/cuttlefish.conf` 不在 `files/` 中，由 `build-rpm.sh` 生成，内容为 `d /run/cuttlefish 0755 root root -`。
 
 | 路径 | 安装位置 |
 |---|---|
@@ -85,13 +85,13 @@ sudo dnf remove  cuttlefish-base
 
 ## 与 deploy/cvdctl.sh 的衔接
 
-本包只做系统层准备，不含实例运行组件。各版本的运行组件由 `deploy/cvdctl.sh` 从部署根目录的
-`hosts/<ver>.tar.gz` 解压到 `<base>/cf/<ver>/`，镜像从 `images/<ver>/*.zip` 解压到
-`<base>/cf/<ver>/product/`；启动、查看与停止均通过该脚本完成，用法见
-[docs/zh/user_guide.md](../docs/zh/user_guide.md)。
+本包只做系统层准备，不含 host 包（`cvd-host_package.tar.gz`）。各版本的 host 包由
+`deploy/cvdctl.sh` 从部署根目录的 `hosts/<ver>.tar.gz` 解压到 `<base>/cf/<ver>/`，
+镜像从 `images/<ver>/*.zip` 解压到 `<base>/cf/<ver>/product/`；启动、查看与停止均通过
+该脚本完成，用法见 [docs/zh/user_guide.md](../docs/zh/user_guide.md)。
 
 **不要把 host 包内容解压或复制到 `/usr/lib/cuttlefish-common`**：两边 `etc/`
-没有重叠语义，合并会留下过期副本。系统层与运行层应严格分离，唯一例外是
+没有重叠语义，合并会留下过期副本。系统层与 host 包应严格分离，唯一例外是
 `capability_query.py`，已包含在本包中。
 
 ## 版本管理
@@ -108,7 +108,7 @@ RPM 的 `Version` 与镜像 tag 一一对应：
 
 ## 已知限制
 
-- 不包含 `cvd-host_package.tar.gz`（实例运行组件），运行组件由 `deploy/cvdctl.sh` 按版本解压使用。
+- 不包含 host 包（`cvd-host_package.tar.gz`），host 包由 `deploy/cvdctl.sh` 按版本解压使用。
 - `capability_query.py` 不可省略；若自行重新编译 host 包，其二进制会把
   `/usr/lib/cuttlefish-common` 写死，除非修改构建时的安装前缀。
 - 配置与脚本来自上游 Ubuntu 构建，当前已在 openEuler 24.03 上验证；
@@ -125,3 +125,9 @@ rpm -qpl cuttlefish-base-*.rpm          # 7 个文件
 rpm -qp --requires cuttlefish-base-*.rpm
 rpm -qp --configfiles cuttlefish-base-*.rpm
 ```
+
+## 修订记录
+
+|文档版本|发布日期|修改说明|
+|---|---|---|
+|01|2026-12-30|第一次正式发布。|

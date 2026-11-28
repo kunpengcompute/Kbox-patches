@@ -1,0 +1,43 @@
+diff --git a/system/hwc3/DisplayFinder.cpp b/system/hwc3/DisplayFinder.cpp
+--- a/system/hwc3/DisplayFinder.cpp
++++ b/system/hwc3/DisplayFinder.cpp
+@@ -205,18 +205,34 @@
+   return error;
+ }
+ 
++// noop 显示的宽高、密度和刷新率可通过 bootconfig（androidboot.lcd_*）配置；
++// 未配置或数值非法时回落到 720x1280@30 / 320dpi，与历史行为保持一致。
++static uint32_t getNoOpDisplayUint(const char* key, uint32_t defaultValue) {
++  uint32_t value = 0;
++  const auto prop = ::android::base::GetProperty(key, "");
++  if (!::android::base::ParseUint(prop, &value) || value == 0) {
++    return defaultValue;
++  }
++  return value;
++}
++
+ // This is currently only used for Gem5 bring-up where virtio-gpu and drm
+ // are not currently available. For now, just return a placeholder display.
+ HWC3::Error findNoOpDisplays(std::vector<DisplayMultiConfigs>* outDisplays) {
++  const uint32_t width = getNoOpDisplayUint("ro.boot.lcd_width", 720);
++  const uint32_t height = getNoOpDisplayUint("ro.boot.lcd_height", 1280);
++  const uint32_t dpi = getNoOpDisplayUint("ro.boot.lcd_density", 320);
++  const uint32_t refreshHz = getNoOpDisplayUint("ro.boot.lcd_refresh_hz", 30);
++
+   outDisplays->push_back(DisplayMultiConfigs{
+       .displayId = 0,
+       .activeConfigId = 0,
+       .configs = {DisplayConfig(0,
+-                                /*width=*/720,                          //
+-                                /*heighth=*/1280,                       //
+-                                /*dpiXh=*/320,                          //
+-                                /*dpiYh=*/320,                          //
+-                                /*vsyncPeriod=*/HertzToPeriodNanos(30)  //
++                                /*width=*/width,                              //
++                                /*heighth=*/height,                           //
++                                /*dpiXh=*/dpi,                                //
++                                /*dpiYh=*/dpi,                                //
++                                /*vsyncPeriod=*/HertzToPeriodNanos(refreshHz)  //
+                                 )},
+   });
+ 

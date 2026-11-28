@@ -16,23 +16,26 @@
 # ============================================================
 # cvdctl.sh —— Cuttlefish 实例管理（assemble_cvd + VMM，不经 launch_cvd）
 #
-#   cvdctl.sh start <a14|a15|a16> [--image <镜像zip>] [--host-package <tar.gz>]
-#                                [--backend qemu|stratovirt] [额外参数...]
+#   cvdctl.sh start <a14|a15|a16> [--backend qemu|stratovirt]
+#                                [--launch-mode adb-tcp|vmm] [额外参数...]
 #   cvdctl.sh stop  <实例ID|all>
 #   cvdctl.sh list
 #
 # 设计要点：
 #   - 镜像组装与启动拆成两步：assemble_cvd 负责组装，qemu/stratovirt 负责启动；
-#   - 可直接输入 AOSP 编译产物：--image 解压镜像 zip 到 <版本目录>/product，
-#     --host-package 解压 cvd-host_package.tar.gz 到 <版本目录>；
+#   - 直接使用默认目录结构：<Kbox-patches 上级>/hosts/<ver>.tar.gz 与
+#     images/<ver>/*.zip，自动解压到 <版本目录>；
 #   - 全局分配实例号（--instance_nums），CID/端口/tap 按实例号区分，多版本多实例可共存；
 #   - 每个实例独立的 --instance_dir/--assembly_dir，stop 时只停这一个实例；
 #   - 所有版本启动前自动调用 network/setup_network.sh 配好 tap/DHCP/NAT，
 #     客户机就绪后由后台任务关闭 captive portal；
 #   - tap 设备等公共准备自动完成；
-#   - 实例起来后在 host 侧启动 socket_vsock_proxy，把 guest adbd
-#     （vsock CID:5555）暴露成 host 的 TCP 端口（默认 6520+实例号-1），
-#     远端机器可直接 adb connect <host>:<port> 后用 scrcpy 投屏。
+#   - 两种后端都只依赖 assemble_cvd 组装与网络配置，随后直接拉起 qemu/stratovirt，
+#     不经过 launch_cvd/run_cvd；
+#   - --launch-mode：
+#       adb-tcp（默认）：VMM 之外启动 socket_vsock_proxy，把 guest adbd（vsock CID:5555）
+#                      暴露成 host 的 TCP 端口（默认 6520+实例号-1），便于远端 adb/scrcpy；
+#       vmm：只保留 VMM 与虚拟机，不启动 socket_vsock_proxy，adb 走 vsock。
 #
 # 版本目录默认 <Kbox-patches 上级目录>/cf/<ver>，与 hosts/、images/ 同级。
 # ============================================================
@@ -52,32 +55,44 @@ die() { echo "错误：$*" >&2; exit 1; }
 usage() {
     cat <<'EOF'
 用法：
-  cvdctl.sh start <a14|a15|a16> [--image <镜像zip>] [--host-package <tar.gz>]
-                                [--backend qemu|stratovirt] [额外参数...]
+  cvdctl.sh start <a14|a15|a16> [--backend qemu|stratovirt]
+                                [--launch-mode adb-tcp|vmm] [额外参数...]
   cvdctl.sh stop  <实例ID|all>
   cvdctl.sh list
 
 示例：
   sudo deploy/cvdctl.sh start a14               # 自动取 hosts/a14.tar.gz 与 images/a14/*.zip
   sudo deploy/cvdctl.sh start a15 --cpus=8      # 附加参数透传给 assemble_cvd
-  sudo deploy/cvdctl.sh start a16 --backend stratovirt
+  sudo deploy/cvdctl.sh start a15 --width 1080 --height 1920 --refresh 60
+  sudo deploy/cvdctl.sh start a16 --backend qemu
+  sudo deploy/cvdctl.sh start a15 --launch-mode vmm       # 只保留 VMM，不启动 socket_vsock_proxy
   sudo deploy/cvdctl.sh list
   sudo deploy/cvdctl.sh stop a14-1
   sudo deploy/cvdctl.sh stop all
 
 启动选项：
-  --image <zip>          AOSP 镜像包，默认 <cf 上级>/images/<ver>/*.zip
-  --image-dir <dir>      直接指定已解压镜像目录（内含 boot.img）
-  --host-package <tar.gz> cvd-host_package，默认 <cf 上级>/hosts/<ver>.tar.gz
-  --force-image          强制重新解压镜像包
   --backend qemu|stratovirt
+                         后端，默认 stratovirt
+  --launch-mode adb-tcp|vmm
+                         启动方式，默认 adb-tcp
+                         adb-tcp：VMM 之外启动 socket_vsock_proxy，提供 adb TCP 端口，便于 scrcpy
+                         vmm：只启动 VMM，不启动 socket_vsock_proxy，adb 只走 vsock
+  --width N              显示宽度，默认 720
+  --height N             显示高度，默认 1280
+  --dpi N                显示密度，默认 320
+  --refresh N            刷新率 Hz，默认 30
+                         以上四项经 bootconfig 传给 guest 的 HWC3 noop 显示路径
 
 环境变量（都有默认值，通常无需显式设置）：
   CVD_CF_BASE   版本目录父目录，默认 <Kbox-patches 上级>/cf
-  CVD_BACKEND   默认后端，默认 qemu
-  CVD_IMAGE_DIR 已解压镜像目录，默认 <版本目录>/product
+  CVD_BACKEND   默认后端，默认 stratovirt
+  CVD_LAUNCH_MODE 默认启动方式，默认 adb-tcp
   CVD_CPUS      CPU 数，默认 4
   CVD_MEM_MB    内存 MB，默认 8192
+  CVD_WIDTH     显示宽度，默认 720
+  CVD_HEIGHT    显示高度，默认 1280
+  CVD_DPI       显示密度，默认 320
+  CVD_REFRESH   刷新率 Hz，默认 30
   CVD_STRATOVIRT_BIN stratovirt 可执行文件，默认 /usr/bin/stratovirt
   CVD_ADB_TCP_BASE host 侧 adb TCP 代理起始端口，默认 6520
                  （实例号 N 用 6520+N-1：1 -> 6520、2 -> 6521）
@@ -103,7 +118,7 @@ load_state() {
 }
 
 slot_in_use() {
-    # 本脚本登记的实例，或宿主机上已在运行的裸 launch_cvd/stratovirt（guest-cid 即实例号+2）
+    # 本脚本登记的实例，或宿主机上已在运行的裸 VMM（guest-cid 即实例号+2）
     grep -qsx "SLOT=$1" "$STATE_DIR"/*.env && return 0
     pgrep -f "guest-cid=$(( $1 + 2 ))(,| |$)" >/dev/null 2>&1 && return 0
     return 1
@@ -180,8 +195,8 @@ start_adb_proxy() {
 # 子步骤各自给共享变量赋值，避免层层传参。
 
 # 解析版本与启动选项，其余参数透传给 assemble_cvd。
-# 写入：ver / backend / backend_sh / image_zip / image_dir / host_pkg /
-#       force_image / passthru
+# 写入：ver / backend / backend_sh / launch_mode / passthru
+#       （产物路径由 resolve_artifacts 按默认目录结构推导）
 parse_start_args() {
     [ $# -ge 1 ] || { usage; exit 2; }
     ver="$1"; shift
@@ -195,19 +210,10 @@ parse_start_args() {
                 [ $# -ge 2 ] || die "--backend 需要参数（qemu|stratovirt）"
                 backend="$2"; shift 2 ;;
             --backend=*) backend="${1#--backend=}"; shift ;;
-            --image)
-                [ $# -ge 2 ] || die "--image 需要镜像 zip 路径"
-                image_zip="$2"; shift 2 ;;
-            --image=*) image_zip="${1#--image=}"; shift ;;
-            --image-dir)
-                [ $# -ge 2 ] || die "--image-dir 需要目录"
-                image_dir="$2"; shift 2 ;;
-            --image-dir=*) image_dir="${1#--image-dir=}"; shift ;;
-            --host-package)
-                [ $# -ge 2 ] || die "--host-package 需要 tar.gz 路径"
-                host_pkg="$2"; shift 2 ;;
-            --host-package=*) host_pkg="${1#--host-package=}"; shift ;;
-            --force-image) force_image=1; shift ;;
+            --launch-mode)
+                [ $# -ge 2 ] || die "--launch-mode 需要参数（adb-tcp|vmm）"
+                launch_mode="$2"; shift 2 ;;
+            --launch-mode=*) launch_mode="${1#--launch-mode=}"; shift ;;
             --cpus)
                 [ $# -ge 2 ] || die "--cpus 需要数值"
                 export CVD_CPUS="$2"; shift 2 ;;
@@ -216,6 +222,22 @@ parse_start_args() {
                 [ $# -ge 2 ] || die "--memory_mb 需要数值"
                 export CVD_MEM_MB="$2"; shift 2 ;;
             --memory_mb=*) export CVD_MEM_MB="${1#--memory_mb=}"; shift ;;
+            --width)
+                [ $# -ge 2 ] || die "--width 需要数值"
+                export CVD_WIDTH="$2"; shift 2 ;;
+            --width=*) export CVD_WIDTH="${1#--width=}"; shift ;;
+            --height)
+                [ $# -ge 2 ] || die "--height 需要数值"
+                export CVD_HEIGHT="$2"; shift 2 ;;
+            --height=*) export CVD_HEIGHT="${1#--height=}"; shift ;;
+            --dpi)
+                [ $# -ge 2 ] || die "--dpi 需要数值"
+                export CVD_DPI="$2"; shift 2 ;;
+            --dpi=*) export CVD_DPI="${1#--dpi=}"; shift ;;
+            --refresh)
+                [ $# -ge 2 ] || die "--refresh 需要数值"
+                export CVD_REFRESH="$2"; shift 2 ;;
+            --refresh=*) export CVD_REFRESH="${1#--refresh=}"; shift ;;
             *) passthru+=("$1"); shift ;;
         esac
     done
@@ -223,68 +245,48 @@ parse_start_args() {
         qemu|stratovirt) ;;
         *) die "不支持的后端：$backend（可选 qemu/stratovirt）" ;;
     esac
+    case "$launch_mode" in
+        adb-tcp|vmm) ;;
+        *) die "不支持的启动方式：$launch_mode（可选 adb-tcp/vmm）" ;;
+    esac
     backend_sh="$SCRIPT_DIR/backends/$backend.sh"
     [ -x "$backend_sh" ] || die "找不到后端脚本 $backend_sh"
 }
 
-# 版本目录；未显式指定时取 <cf 上级>/hosts 与 images 下的默认产物
+# 版本目录与默认产物：<cf 上级>/hosts/<ver>.tar.gz、<cf 上级>/images/<ver>/*.zip
 resolve_artifacts() {
     dir="$CF_BASE/$ver"
     mkdir -p "$dir" || die "无法创建 $dir"
-    local art_base
+    local art_base f
     art_base="$(dirname "$CF_BASE")"
-    if [ -z "$host_pkg" ] && [ ! -x "$dir/bin/assemble_cvd" ] && \
-       [ -f "$art_base/hosts/$ver.tar.gz" ]; then
-        host_pkg="$art_base/hosts/$ver.tar.gz"
-    fi
-    if [ -z "$image_zip" ] && [ -z "$image_dir" ] && \
-       [ ! -f "$dir/product/boot.img" ]; then
-        local f
-        for f in "$art_base/images/$ver"/*.zip; do
-            [ -f "$f" ] && { image_zip="$f"; break; }
-        done
-    fi
+    host_pkg="$art_base/hosts/$ver.tar.gz"
+    image_dir="$dir/product"
+    for f in "$art_base/images/$ver"/*.zip; do
+        [ -f "$f" ] && { image_zip="$f"; break; }
+    done
 }
 
-# 1. host 包：解压出 assemble_cvd / run_cvd 等运行组件
+# 1. host 包：解压出 assemble_cvd 等运行组件
 prepare_host_package() {
-    if [ -n "$host_pkg" ]; then
+    if [ ! -x "$dir/bin/assemble_cvd" ]; then
         [ -f "$host_pkg" ] || die "找不到 host 包：$host_pkg"
         command -v tar >/dev/null 2>&1 || die "未找到 tar"
         echo "[cvdctl] 解压 host 包到 $dir ..."
         tar xzf "$host_pkg" -C "$dir" || die "解压 host 包失败"
     fi
-    [ -x "$dir/bin/assemble_cvd" ] || die "找不到 $dir/bin/assemble_cvd（可用 --host-package 指定 cvd-host_package.tar.gz）"
-    if [ "$backend" = "qemu" ]; then
-        [ -x "$dir/bin/run_cvd" ] || die "找不到 $dir/bin/run_cvd（可用 --host-package 指定 cvd-host_package.tar.gz）"
-    fi
+    [ -x "$dir/bin/assemble_cvd" ] || die "host 包中缺少 $dir/bin/assemble_cvd"
 }
 
-# 2. 镜像：解压 AOSP 镜像 zip；未给出时自动识别已有目录
+# 2. 镜像：解压 AOSP 镜像 zip 到 product/
 prepare_images() {
-    if [ -n "$image_zip" ]; then
-        [ -f "$image_zip" ] || die "找不到镜像包：$image_zip"
-        command -v unzip >/dev/null 2>&1 || die "未找到 unzip"
-        if [ "$force_image" = "1" ] || [ ! -f "$dir/product/boot.img" ]; then
-            echo "[cvdctl] 解压镜像包到 $dir/product ..."
-            rm -rf "$dir/product"
-            mkdir -p "$dir/product"
-            unzip -q -o "$image_zip" -d "$dir/product" || die "解压镜像包失败"
-        fi
-        image_dir="$dir/product"
-    fi
-    if [ -z "$image_dir" ]; then
-        if [ -n "${CVD_IMAGE_DIR:-}" ]; then
-            image_dir="$CVD_IMAGE_DIR"
-        elif [ -f "$dir/product/boot.img" ]; then
-            image_dir="$dir/product"
-        elif [ -f "$dir/boot.img" ]; then
-            image_dir="$dir"
-        else
-            die "找不到镜像：$dir/product/boot.img 不存在（可用 --image 或 --image-dir 指定）"
-        fi
-    fi
-    [ -f "$image_dir/boot.img" ] || die "$image_dir 下没有 boot.img"
+    [ -f "$dir/product/boot.img" ] && return 0
+    [ -n "$image_zip" ] || die "找不到镜像包：$(dirname "$CF_BASE")/images/$ver/*.zip"
+    command -v unzip >/dev/null 2>&1 || die "未找到 unzip"
+    echo "[cvdctl] 解压镜像包到 $dir/product ..."
+    rm -rf "$dir/product"
+    mkdir -p "$dir/product"
+    unzip -q -o "$image_zip" -d "$dir/product" || die "解压镜像包失败"
+    [ -f "$dir/product/boot.img" ] || die "$dir/product 下没有 boot.img"
 }
 
 # 3. 分配全局唯一实例号、实例 ID 与实例目录
@@ -323,6 +325,10 @@ launch_backend() {
     [ -n "${CVD_CPUS:-}" ] && export CVD_CPUS
     [ -n "${CVD_MEM_MB:-}" ] && export CVD_MEM_MB
     [ -n "${CVD_STRATOVIRT_BIN:-}" ] && export CVD_STRATOVIRT_BIN
+    [ -n "${CVD_WIDTH:-}" ] && export CVD_WIDTH
+    [ -n "${CVD_HEIGHT:-}" ] && export CVD_HEIGHT
+    [ -n "${CVD_DPI:-}" ] && export CVD_DPI
+    [ -n "${CVD_REFRESH:-}" ] && export CVD_REFRESH
     (
         cd "$dir" || exit 1
         exec env -u CUTTLEFISH_INSTANCE HOME="$dir" CUTTLEFISH_CONFIG_FILE="$config" \
@@ -361,9 +367,15 @@ wait_instance_ready() {
     done
 }
 
-# 7. host 侧 adb TCP 代理：远端（Windows）用 adb connect <host>:<port> 接入
+# 7. host 侧 adb TCP 代理（adb-tcp 方式）：远端用 adb connect <host>:<port> 接入
 start_adb_tcp_proxy() {
     cid=$(read_cid "$config" "$slot")
+    if [ "$launch_mode" = "vmm" ]; then
+        adb_port=""
+        proxy_pid=""
+        echo "[cvdctl] 启动方式为 vmm，跳过 socket_vsock_proxy（adb 使用 vsock:$cid:5555）"
+        return 0
+    fi
     adb_port=$((ADB_TCP_BASE + slot - 1))
     proxy_pid=$(start_adb_proxy "$dir" "$config" "$cid" "$adb_port" \
         "$root/adb-proxy.log" "adb-$id" "$slot")
@@ -374,6 +386,8 @@ start_adb_tcp_proxy() {
             proxy_pid=""
             adb_port=""
         fi
+    else
+        adb_port=""
     fi
     if [ -n "$adb_port" ] && command -v firewall-cmd >/dev/null 2>&1 && \
        firewall-cmd --state >/dev/null 2>&1; then
@@ -392,6 +406,7 @@ write_state() {
         echo "CID=$cid"
         echo "DIR=$dir"
         echo "BACKEND=$backend"
+        echo "LAUNCH_MODE=$launch_mode"
         echo "ADB_TCP_PORT=$adb_port"
         echo "ADB_PROXY_PID=$proxy_pid"
         echo "CAPTIVE_PID=$captive_pid"
@@ -411,6 +426,11 @@ finalize_network() {
             adb connect "vsock:$cid:5555" >/dev/null 2>&1 || true
             if [ "$(adb -s "vsock:$cid:5555" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
                 "$NET_SCRIPT" --instance "$slot" --config "$config"
+                # 两种方式都不经过 run_cvd，host 侧没有 vsock 输入监听（7000/7100），
+                # guest 的 vsoc_input_service 连接失败后会反复 SIGABRT；累计 4 次后
+                # init 置 sys.init.updatable_crashing，把 WebView 等进程一起杀掉。
+                # 这里不依赖 host 输入，停掉该服务即可，adb input 不受影响。
+                adb -s "vsock:$cid:5555" shell stop vsoc_input_service >/dev/null 2>&1 || true
                 exit 0
             fi
             sleep 5
@@ -422,11 +442,13 @@ finalize_network() {
 
 # 10. 输出启动结果与后续操作提示
 print_start_summary() {
-    echo "[cvdctl] 已拉起：$id（后端 $backend，客户机仍在后台启动，通常 1~3 分钟）"
+    echo "[cvdctl] 已拉起：$id（后端 $backend，启动方式 $launch_mode，客户机仍在后台启动，通常 1~3 分钟）"
     echo "  镜像目录: $image_dir"
     echo "  实例目录: $root/cuttlefish/instances/cvd-$slot"
     echo "  adb    : adb connect vsock:$cid:5555（host 本地）"
-    if [ -n "$adb_port" ]; then
+    if [ "$launch_mode" = "vmm" ]; then
+        echo "  adb TCP: 未启动（vmm 模式不启动 socket_vsock_proxy）"
+    elif [ -n "$adb_port" ]; then
         echo "  adb TCP: adb connect <host-ip>:$adb_port（socket_vsock_proxy，远端可直连）"
     else
         echo "  adb TCP: 未启动（见 $root/adb-proxy.log）"
@@ -440,10 +462,12 @@ print_start_summary() {
 do_start() {
     # 启动上下文：子步骤通过动态作用域直接读写这些变量
     local ver backend backend_sh
-    local image_zip="" image_dir="" host_pkg="" force_image=0
+    local image_zip="" image_dir="" host_pkg=""
     local -a passthru=()
     local dir slot id root config tap launcher_pid cid adb_port proxy_pid captive_pid
-    backend="${CVD_BACKEND:-qemu}"
+    local launch_mode
+    backend="${CVD_BACKEND:-stratovirt}"
+    launch_mode="${CVD_LAUNCH_MODE:-adb-tcp}"
 
     parse_start_args "$@"
     require_root
@@ -499,15 +523,9 @@ stop_one() {
             firewall-cmd -q --remove-port="$ADB_TCP_PORT/tcp" >/dev/null 2>&1 || true
         fi
     fi
-    if [ -f "$CONFIG" ]; then
-        (
-            cd "$DIR" || exit 1
-            env HOME="$DIR" CUTTLEFISH_CONFIG_FILE="$CONFIG" ./bin/stop_cvd
-        ) >/dev/null 2>&1 || echo "  警告：stop_cvd 返回非零（可能已停止）"
-    else
-        # 配置还没生成时（例如启动过程中就 stop），按实例号兜底杀进程
-        pkill -f "guest-cid=$((SLOT + 2))(,| |\$)" 2>/dev/null || true
-    fi
+    # 两种方式都不经过 run_cvd，没有 stop_cvd 管理实例；按实例号结束 VMM。
+    # 配置还没生成时也按实例号兜底杀进程。
+    pkill -f "guest-cid=$((SLOT + 2))(,| |\$)" 2>/dev/null || true
 
     # 等 qemu/stratovirt 真正退出，再删实例目录
     local i=0 p
@@ -546,16 +564,16 @@ do_stop() {
 # ---------- list ----------
 do_list() {
     local f found=0
-    printf '%-10s %-5s %-5s %-5s %-6s %-10s %s\n' ID VER SLOT CID ADB BACKEND ROOT
+    printf '%-10s %-5s %-5s %-5s %-6s %-10s %-10s %s\n' ID VER SLOT CID ADB BACKEND MODE ROOT
     for f in "$STATE_DIR"/*.env; do
         [ -f "$f" ] || continue
         found=1
         (
             # shellcheck disable=SC1090
             . "$f"
-            printf '%-10s %-5s %-5s %-5s %-6s %-10s %s\n' \
+            printf '%-10s %-5s %-5s %-5s %-6s %-10s %-10s %s\n' \
                 "$ID" "$VER" "$SLOT" "$CID" "${ADB_TCP_PORT:--}" \
-                "${BACKEND:-qemu}" "$ROOT"
+                "${BACKEND:-qemu}" "${LAUNCH_MODE:-adb-tcp}" "$ROOT"
         )
     done
     [ "$found" = "1" ] || echo "(无运行中的实例)"

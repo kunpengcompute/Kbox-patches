@@ -2,11 +2,11 @@
 
 本文说明如何从AOSP源码编译Cuttlefish的安卓镜像与Host工具包，包括guest内的`envd` daemon。Host环境部署与实例启动请参见《[用户指南](user_guide.md)》。
 
-## 1 硬件环境要求
+## 硬件环境要求
 
 安卓镜像的编译仅支持在x86服务器下进行，服务器要求的操作系统为Ubuntu 22.04 LTS，编译前请确保您的硬件环境满足要求。服务器需有访问外网权限，以方便下载OS镜像。
 
-## 2 软件环境要求
+## 软件环境要求
 
 安装编译环境所需依赖包：
 
@@ -44,7 +44,7 @@ sudo apt-get install python3-wheel python3-zipp python3-zope.interface
 sudo apt-get install python-is-python3 ninja-build autoconf
 ```
 
-## 3 源码准备
+## 源码准备
 
 1. 从清华源下载AOSP源码：
 
@@ -63,7 +63,7 @@ sudo apt-get install python-is-python3 ninja-build autoconf
 
 3. 下载guest daemon二进制`envd-android-arm64`，放入`Kbox-patches/patchForCuttlefish/`下。
 
-## 4 编译安卓镜像
+## 编译安卓镜像
 
 **自动编译脚本**
 
@@ -110,7 +110,7 @@ cd <base>/Kbox-patches
 sudo deploy/cvdctl.sh start a14
 ```
 
-## 5 可选编译参数
+## 可选编译参数
 
 以下参数可追加在`build_cf.sh`命令末尾，可组合使用，参数说明如**表 1**所示。
 
@@ -118,10 +118,10 @@ sudo deploy/cvdctl.sh start a14
 
 |参数|作用|默认|
 |---|---|---|
-|`--damon`|构建DAMON自定义内核（见5.1）|不开启|
-|`--trim-host-processes=true` / `--trim-host-processes=false`|是否裁剪host侧可选进程（见5.2）|`false`（保留）|
+|`--damon`|构建DAMON自定义内核（见“DAMON内核构建”）|不开启|
+|`--trim-host-processes=true` / `--trim-host-processes=false`|是否裁剪host侧可选进程（见“host进程裁剪”）|`false`（保留）|
 
-### 5.1 DAMON内核构建（`--damon`）
+### DAMON内核构建（`--damon`）
 
 在编译安卓镜像时加`--damon`参数，自动构建带`CONFIG_DAMON_RECLAIM=y`的自定义内核并替换预编译内核，实现guest内存主动回收。支持安卓14/15/16。
 
@@ -133,7 +133,7 @@ sudo deploy/cvdctl.sh start a14
 
 内核构建脚本目录：
 
-```shell
+```text
 Kbox-patches/
 ├── patchForCuttlefish/                 # Cuttlefish 侧 patch 与 build_cf.sh
 │   ├── patchForCuttlefish-a14/a15/a16/
@@ -165,9 +165,9 @@ DAMON内核构建涉及的Android版本、内核版本与kernel_common分支配�
 >
 >安卓16的trunk_staging构建实际使用6.12内核（`kernel/prebuilts/6.12/`），而非BoardConfig默认的6.6。
 
-### 5.2 host进程裁剪（`--trim-host-processes`）
+### host进程裁剪（`--trim-host-processes`）
 
-`--trim-host-processes=true|false`控制host侧可选的进程裁剪，默认`false`。除`run_cvd`与后端VMM（`qemu`/`stratovirt`）外，实例启动后host上保留的进程如**表 3**所示。
+`--trim-host-processes=true|false`控制host侧可选的组件裁剪，默认`false`。后端VMM（`qemu`/`stratovirt`）始终需要；host包中保留的组件如**表 3**所示，其中`socket_vsock_proxy`是否启动由`deploy/cvdctl.sh --launch-mode`决定（`adb-tcp`默认启动，`vmm`不启动）。
 
 **表 3** host进程裁剪保留范围
 
@@ -188,3 +188,9 @@ DAMON内核构建涉及的Android版本、内核版本与kernel_common分支配�
 ./build_cf.sh $AOSP_PATH a14 --trim-host-processes=true    # 精简 host 包
 ./build_cf.sh $AOSP_PATH a16 --trim-host-processes=true
 ```
+
+## 修订记录
+
+|文档版本|发布日期|修改说明|
+|---|---|---|
+|01|2026-12-30|第一次正式发布。|

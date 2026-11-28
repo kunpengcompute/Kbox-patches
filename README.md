@@ -1,5 +1,7 @@
 # Cuttlefish安卓镜像介绍
 
+本文档介绍Cuttlefish安卓镜像，涵盖源码补丁、编译脚本、部署脚本与配套文档，用于在openEuler主机上完成安卓镜像编译、Host环境部署与实例启停，适用于在鲲鹏aarch64服务器上部署Cuttlefish实例的开发者。
+
 ## 项目简介
 
 Cuttlefish是AOSP官方提供的虚拟设备，可在服务器上直接运行完整的Android系统。本仓库面向鲲鹏aarch64服务器，提供Cuttlefish（Android 14/15/16）的源码补丁、编译脚本、部署脚本与配套文档，用于在openEuler主机上完成安卓镜像编译、Host环境部署与实例启停。
@@ -16,8 +18,8 @@ Cuttlefish是AOSP官方提供的虚拟设备，可在服务器上直接运行完
 Cuttlefish实例由Host层与Guest层组成，Host层负责系统依赖、实例组装与VMM运行，Guest层运行Android系统。
 
 - Host系统层：由`cuttlefish-base` RPM提供udev规则、limits配置、内核模块（`vhost_vsock`等）、用户组与`/run/cuttlefish`目录。
-- Host运行层：由各版本AOSP编译出的`cvd-host_package.tar.gz`提供`assemble_cvd`、`run_cvd`、bootloader与`cvd_config`等组件。
-- VMM层：默认使用qemu，也可使用stratovirt后端。
+- Host运行层：由各版本AOSP编译出的`cvd-host_package.tar.gz`提供`assemble_cvd`、bootloader与`cvd_config`等组件（包内的`run_cvd`/`launch_cvd`不被`cvdctl.sh`使用）。
+- VMM层：默认使用stratovirt，也可使用qemu后端；两种后端均由`assemble_cvd`组装后直接拉起，`--launch-mode`控制是否额外启动`socket_vsock_proxy`（`adb-tcp`，默认）或只保留VMM（`vmm`）。
 - Guest层：Android镜像与定制内核，对外通过vsock提供adb通道。
 
 ## 目录结构
@@ -85,17 +87,13 @@ Cuttlefish安卓镜像的编译仅支持在x86服务器下进行，操作系统�
 
 ## 贡献声明
 
-欢迎大家为社区做贡献。如果使用过程中有任何问题或建议，或者需要反馈特性需求和bug报告，可以提交[Issues](https://gitcode.com/boostkit/community/blob/master/docs/contributor/issue-submit.md)联系我们，具体贡献方法可参考[这里](https://gitcode.com/boostkit/community/blob/master/docs/contributor/contributing.md)。同时也欢迎大家在[讨论专区](https://gitcode.com/boostkit/community/discussions)展开讨论交流。感谢您的支持。
+欢迎大家为社区做贡献。如果使用过程中有任何问题或建议，或者需要反馈特性需求和bug报告，可以提交[Issues](https://gitcode.com/boostkit/community/blob/master/docs/contributor/issue-submit.md)联系我们，具体贡献方法可参考[贡献指南](https://gitcode.com/boostkit/community/blob/master/docs/contributor/contributing.md)。同时也欢迎大家在[讨论专区](https://gitcode.com/boostkit/community/discussions)展开讨论交流。感谢您的支持。
 
 ## 建议与交流
 
 欢迎大家为社区做贡献。如果有任何疑问或建议，请提交[Issues](https://gitcode.com/boostkit/community/blob/master/docs/contributor/issue-submit.md)，我们会尽快回复。感谢您的支持。
 
 ## 致谢
-
-Cuttlefish安卓镜像由华为公司的下列部门联合贡献：
-
-- 鲲鹏计算Boostkit开发部
 
 感谢来自社区的每一个PR，欢迎贡献Cuttlefish安卓镜像！
 

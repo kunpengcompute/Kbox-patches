@@ -18,7 +18,8 @@
 #
 # qemu 之外的第二条启动路径：先用 assemble_cvd 只做镜像组装
 # （launch_cvd 会同时拉起 qemu，所以这里不能直接用），再把
-# 磁盘转成 raw 后用 stratovirt 直接启动。
+# 磁盘转成 raw 后用 stratovirt 直接启动。是否额外启动 socket_vsock_proxy
+# 由 cvdctl.sh 的 --launch-mode 决定，与本脚本无关。
 #
 # 由 cvdctl.sh 调用，不要单独执行。输入环境变量：
 #   CVD_DIR    版本目录（含 bin/ etc/ product/）
@@ -28,6 +29,7 @@
 #   CVD_IMAGE_DIR 镜像目录（内含 boot.img/super.img 等）
 #   CVD_CPUS   可选，默认 4
 #   CVD_MEM_MB 可选，默认 8192
+#   CVD_WIDTH/CVD_HEIGHT/CVD_DPI/CVD_REFRESH 可选，显示规格，默认 720/1280/320/30
 #   CVD_STRATOVIRT_BIN 可选，stratovirt 可执行文件，默认 /usr/bin/stratovirt
 # 位置参数：透传给 assemble_cvd 的额外参数。
 #
@@ -45,6 +47,12 @@ set -eu
 : "${CVD_DIR:?}" "${CVD_VER:?}" "${CVD_SLOT:?}" "${CVD_ROOT:?}"
 CPUS="${CVD_CPUS:-4}"
 MEM_MB="${CVD_MEM_MB:-8192}"
+# 显示规格：guest 的 HWC3 noop 显示路径读取 androidboot.lcd_*，未设置或非法时
+# 回落到 720x1280@30 / 320dpi。由 cvdctl.sh 的 --width/--height/--dpi/--refresh 覆盖。
+CVD_WIDTH="${CVD_WIDTH:-720}"
+CVD_HEIGHT="${CVD_HEIGHT:-1280}"
+CVD_DPI="${CVD_DPI:-320}"
+CVD_REFRESH="${CVD_REFRESH:-30}"
 IMAGE_DIR="${CVD_IMAGE_DIR:-$CVD_DIR/product}"
 STRATOVIRT="${CVD_STRATOVIRT_BIN:-/usr/bin/stratovirt}"
 BOOTLOADER="$CVD_DIR/etc/bootloader_aarch64/bootloader.stratovirt"
@@ -103,11 +111,21 @@ cd "$CVD_DIR" || exit 1
 # CUTTLEFISH_INSTANCE 必须等于实例号，否则 assemble_cvd 会给默认实例 cvd-1 写
 # legacy 配置，实例号不为 1 时目录不存在而启动失败；共用 HOME 时先清掉全局软链。
 # --extra_bootconfig_args 放在最后，保证覆盖 vm_manager 生成的 boot_devices。
+# stratovirt 的 virtio-gpu 没有 xres/yres，DRM 模式是 1024x768@60；这里统一
+# 强制走 noop 显示枚举路径，并通过 androidboot.lcd_* 传入宽高/密度/刷新率
+# （guest 侧 HWC3 findNoOpDisplays 读取 ro.boot.lcd_*，未设置时回落 720x1280@30）。
+# a14 也显式指定 noop，避免裁剪掉 config_server 后 guest 继续等待该服务。
+EXTRA_BOOTCONFIG_ARGS="androidboot.boot_devices=7fc0000000.pcie"
+EXTRA_BOOTCONFIG_ARGS="$EXTRA_BOOTCONFIG_ARGS androidboot.hardware.hwcomposer.display_finder_mode=noop"
+EXTRA_BOOTCONFIG_ARGS="$EXTRA_BOOTCONFIG_ARGS androidboot.lcd_width=$CVD_WIDTH"
+EXTRA_BOOTCONFIG_ARGS="$EXTRA_BOOTCONFIG_ARGS androidboot.lcd_height=$CVD_HEIGHT"
+EXTRA_BOOTCONFIG_ARGS="$EXTRA_BOOTCONFIG_ARGS androidboot.lcd_density=$CVD_DPI"
+EXTRA_BOOTCONFIG_ARGS="$EXTRA_BOOTCONFIG_ARGS androidboot.lcd_refresh_hz=$CVD_REFRESH"
 rm -f "$CONFIG_LINK"
 env CUTTLEFISH_INSTANCE="$CVD_SLOT" HOME="$CVD_DIR" CUTTLEFISH_CONFIG_FILE="$CONFIG" \
     ANDROID_TZDATA_ROOT="$CVD_DIR" ANDROID_DATA="$CVD_DIR" ANDROID_ROOT="$CVD_DIR" \
     "$CVD_DIR/bin/assemble_cvd" "${args[@]}" ${1+"$@"} \
-    --extra_bootconfig_args=androidboot.boot_devices=7fc0000000.pcie || exit 1
+    --extra_bootconfig_args="$EXTRA_BOOTCONFIG_ARGS" || exit 1
 
 # 2. 磁盘转 raw（stratovirt 只接受 raw）
 # a14: overlay 是 qcow2，persistent/sdcard 是 raw；

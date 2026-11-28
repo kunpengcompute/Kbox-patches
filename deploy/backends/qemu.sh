@@ -14,11 +14,12 @@
 # limitations under the License.
 
 # ============================================================
-# 后端：qemu（assemble_cvd + run_cvd，不经 launch_cvd）
+# 后端：qemu（assemble_cvd + 直接启动 qemu）
 #
 # launch_cvd 实际只做两件事：组装镜像（assemble_cvd）和拉起 VMM/宿主机进程
-# （run_cvd）。这里把两步拆开显式执行，镜像目录由 cvdctl.sh 准备好
-# （支持直接从 AOSP 镜像 zip 解压）。
+# （run_cvd）。这里把两步拆开，只调用 assemble_cvd 组装，随后直接拉起
+# qemu，不经过 launch_cvd/run_cvd。是否额外启动 socket_vsock_proxy 由
+# cvdctl.sh 的 --launch-mode 决定，与本脚本无关。
 #
 # 由 cvdctl.sh 调用，不要单独执行。输入环境变量：
 #   CVD_DIR       版本目录（含 bin/ etc/）
@@ -28,6 +29,7 @@
 #   CVD_IMAGE_DIR 镜像目录（内含 boot.img/super.img 等）
 #   CVD_CPUS      可选，默认 4
 #   CVD_MEM_MB    可选，默认 8192
+#   CVD_WIDTH/CVD_HEIGHT/CVD_DPI/CVD_REFRESH 可选，显示规格，默认 720/1280/320/30
 # 位置参数：透传给 assemble_cvd 的额外参数。
 # ============================================================
 set -eu
@@ -35,6 +37,12 @@ set -eu
 : "${CVD_DIR:?}" "${CVD_VER:?}" "${CVD_SLOT:?}" "${CVD_ROOT:?}"
 CPUS="${CVD_CPUS:-4}"
 MEM_MB="${CVD_MEM_MB:-8192}"
+# 显示规格：guest 的 HWC3 noop 显示路径读取 androidboot.lcd_*，未设置或非法时
+# 回落到 720x1280@30 / 320dpi。由 cvdctl.sh 的 --width/--height/--dpi/--refresh 覆盖。
+CVD_WIDTH="${CVD_WIDTH:-720}"
+CVD_HEIGHT="${CVD_HEIGHT:-1280}"
+CVD_DPI="${CVD_DPI:-320}"
+CVD_REFRESH="${CVD_REFRESH:-30}"
 IMAGE_DIR="${CVD_IMAGE_DIR:-$CVD_DIR/product}"
 CONFIG="$CVD_ROOT/cuttlefish/assembly/cuttlefish_config.json"
 CONFIG_LINK="$CVD_DIR/.cuttlefish_config.json"
@@ -70,6 +78,15 @@ if [ "$CVD_VER" != "a14" ]; then
     )
 fi
 
+# 显示规格与 stratovirt 后端保持一致：统一走 noop 显示枚举路径，宽高/密度/刷新率
+# 通过 androidboot.lcd_* 传给 guest 的 HWC3 findNoOpDisplays（ro.boot.lcd_*）。
+DISPLAY_BOOTCONFIG="androidboot.hardware.hwcomposer.display_finder_mode=noop"
+DISPLAY_BOOTCONFIG="$DISPLAY_BOOTCONFIG androidboot.lcd_width=$CVD_WIDTH"
+DISPLAY_BOOTCONFIG="$DISPLAY_BOOTCONFIG androidboot.lcd_height=$CVD_HEIGHT"
+DISPLAY_BOOTCONFIG="$DISPLAY_BOOTCONFIG androidboot.lcd_density=$CVD_DPI"
+DISPLAY_BOOTCONFIG="$DISPLAY_BOOTCONFIG androidboot.lcd_refresh_hz=$CVD_REFRESH"
+args+=(--extra_bootconfig_args="$DISPLAY_BOOTCONFIG")
+
 cd "$CVD_DIR" || exit 1
 
 # 1. 组装镜像。host 包里的 assemble_cvd/unpack_bootimg 是 bionic 二进制，
@@ -91,8 +108,106 @@ env CUTTLEFISH_INSTANCE="$CVD_SLOT" HOME="$CVD_DIR" CUTTLEFISH_CONFIG_FILE="$CON
     exit 1
 }
 
-# 2. 拉起宿主机进程与 qemu。run_cvd 从上面生成的配置读取实例参数，
-#    前台运行，由 cvdctl.sh 放到后台。
-exec env CUTTLEFISH_INSTANCE="$CVD_SLOT" HOME="$CVD_DIR" CUTTLEFISH_CONFIG_FILE="$CONFIG" \
-    ANDROID_TZDATA_ROOT="$CVD_DIR" ANDROID_DATA="$CVD_DIR" ANDROID_ROOT="$CVD_DIR" \
-    "$CVD_DIR/bin/run_cvd" --system_image_dir="$IMAGE_DIR"
+# 2. 直接拉起 qemu，host 上只保留 VMM。
+INST="$CVD_ROOT/cuttlefish/instances/cvd-$CVD_SLOT"
+CID=$((CVD_SLOT + 2))
+SUFFIX=$(printf '%02d' "$CVD_SLOT")
+mkdir -p "$INST/internal"
+case "$CVD_VER" in
+    a14) NPORTS=10 ;;
+    *)   NPORTS=31 ;;
+esac
+
+if [ "$CVD_VER" = "a14" ]; then
+    QEMU=/usr/bin/qemu-system-aarch64
+    DISK0="$INST/overlay.img"
+    DISK1="$INST/persistent_composite.img"
+    DISK2="$INST/sdcard.img"
+else
+    QEMU="$CVD_DIR/bin/aarch64-linux-gnu/qemu/qemu-system-aarch64"
+    DISK0="$INST/overlay.img"
+    DISK1="$INST/persistent_composite_overlay.img"
+    DISK2="$INST/sdcard_overlay.img"
+fi
+[ -x "$QEMU" ] || {
+    echo "错误：找不到 qemu（$QEMU）" >&2
+    exit 1
+}
+for f in "$DISK0" "$DISK1" "$DISK2"; do
+    [ -f "$f" ] || {
+        echo "错误：缺少磁盘 $f" >&2
+        exit 1
+    }
+done
+
+qemu_args=(
+    -name "guest=cvd-$CVD_SLOT,debug-threads=on"
+    -machine virt,accel=kvm,gic-version=3,usb=off,dump-guest-core=off
+    -cpu host
+    -smp "$CPUS,cores=$CPUS,threads=1"
+    -m "${MEM_MB}M"
+    -no-user-config
+    -nodefaults
+    -no-shutdown
+    -rtc base=utc
+    -boot strict=on
+    -display none
+    -device virtio-gpu-pci,id=gpu0,xres="$CVD_WIDTH",yres="$CVD_HEIGHT"
+)
+
+# a15/a16：一个多端口 virtio-serial 控制器；a14：每个 hvc 独立控制器。
+if [ "$CVD_VER" = "a14" ]; then
+    for i in $(seq 0 $((NPORTS - 1))); do
+        qemu_args+=(
+            -chardev "null,id=hvc$i"
+            -device "virtio-serial-pci-non-transitional,max_ports=1,id=virtio-serial$i"
+            -device "virtconsole,bus=virtio-serial$i.0,chardev=hvc$i"
+        )
+    done
+else
+    qemu_args+=(
+        -device "virtio-serial-pci-non-transitional,max_ports=$NPORTS,id=virtio-serial"
+    )
+    for i in $(seq 0 $((NPORTS - 1))); do
+        qemu_args+=(
+            -chardev "null,id=hvc$i"
+            -device "virtconsole,bus=virtio-serial.0,chardev=hvc$i"
+        )
+    done
+fi
+
+if [ "$CVD_VER" = "a14" ]; then
+    DISK_FORMATS=(qcow2 raw raw)
+else
+    DISK_FORMATS=(qcow2 qcow2 qcow2)
+fi
+
+qemu_args+=(
+    -drive "file=$DISK0,if=none,id=drive0,aio=threads,format=${DISK_FORMATS[0]}"
+    -device virtio-blk-pci-non-transitional,drive=drive0,id=virtio-disk0,bootindex=1
+    -drive "file=$DISK1,if=none,id=drive1,aio=threads,format=${DISK_FORMATS[1]}"
+    -device virtio-blk-pci-non-transitional,drive=drive1,id=virtio-disk1
+    -drive "file=$DISK2,if=none,id=drive2,aio=threads,format=${DISK_FORMATS[2]}"
+    -device virtio-blk-pci-non-transitional,drive=drive2,id=virtio-disk2
+    -device "vhost-vsock-pci-non-transitional,guest-cid=$CID"
+    -netdev "tap,id=hostnet0,ifname=cvd-mtap-$SUFFIX,script=no,downscript=no"
+    -device virtio-net-pci-non-transitional,netdev=hostnet0,id=net0,mac=00:1a:11:e0:cf:00
+    -netdev "tap,id=hostnet1,ifname=cvd-etap-$SUFFIX,script=no,downscript=no"
+    -device virtio-net-pci-non-transitional,netdev=hostnet1,id=net1,mac=00:1a:11:e1:cf:00
+)
+if [ "$CVD_VER" = "a14" ]; then
+    qemu_args+=(
+        -netdev "tap,id=hostnet2,ifname=cvd-wtap-$SUFFIX,script=no,downscript=no"
+        -device virtio-net-pci-non-transitional,netdev=hostnet2,id=net2,mac=00:1a:11:e2:cf:00
+    )
+fi
+qemu_args+=(
+    -object rng-random,id=objrng0,filename=/dev/urandom
+    -device virtio-rng-pci-non-transitional,rng=objrng0,id=rng0,max-bytes=1024,period=2000
+)
+if [ "$CVD_VER" != "a14" ]; then
+    qemu_args+=(-L "$CVD_DIR/usr/share/qemu/aarch64-linux-gnu")
+fi
+qemu_args+=(-bios "$CVD_DIR/etc/bootloader_aarch64/bootloader.qemu")
+
+exec "$QEMU" "${qemu_args[@]}"
