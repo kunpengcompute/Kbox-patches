@@ -258,11 +258,15 @@ done
 
 #### 配置内核
 
-1. 使用SP3发行配置作为基础配置：
+1. 使用与内核源码同版本的SP3发行配置作为基础配置：
 
-    ```bash
-    cp /boot/config-6.6.0-145.3.34.165.oe2403sp3.aarch64 .config
-    ```
+   ```bash
+   make openeuler_defconfig
+   ```
+
+   > ![](./public_sys-resources/icon-note.gif) **说明：**
+   >
+   > 若当前shell中已设置`ARCH`环境变量（如`ARCH=aarch64`），需先执行`unset ARCH`，或显式指定`ARCH=arm64 make ...`。内核只接受`arm64`，`ARCH=aarch64`会导致`No rule to make target 'arch/aarch64/Makefile'`。
 
 2. 使用`scripts/config`统一配置以下内核选项，并生成`.config`：
 
@@ -299,27 +303,39 @@ done
 
 ```bash
 cd /root/rpmbuild/BUILD/kernel-6.6.0/linux-6.6.0-145.3.34.165.aarch64
-make -j64
+make -j$(nproc)
 ```
 
 #### 安装内核
-
-确认`vmlinux`和`arch/arm64/boot/Image`已生成后，执行安装。
 
 ```bash
 make modules_install
 make install
 ```
 
-安装成功后重启，确认进入新编译的内核：
+安装成功后更新默认启动项并重启：
 
 ```bash
+grub2-set-default "openEuler ($(make -s kernelrelease)) 24.03 (LTS-SP3)"
+grub2-editenv list
 reboot
 ```
 
->![](./public_sys-resources/icon-note.gif) **说明：**
+`grub2-editenv list`预期回显：
+
+```output
+saved_entry=openEuler (6.6.0) 24.03 (LTS-SP3)
+```
+
+重启后执行以下命令，返回版本应与本次编译的内核版本一致：
+
+```bash
+uname -r
+```
+
+> ![](./public_sys-resources/icon-note.gif) **说明：**
 >
-> 重启后执行`uname -r`，返回版本应与本次编译的内核版本一致。
+> 返回值和`make -s kernelrelease`相关。如果`.config`文件`CONFIG_LOCALVERSION`为空，输出应为`6.6.0`。
 
 ## 修改本机网络配置
 
