@@ -61,11 +61,17 @@ else
 fi
 
 DATA_FSTYPE="$(findmnt -no FSTYPE /data 2>/dev/null || true)"
-[[ -n "${DATA_FSTYPE}" ]] || DATA_FSTYPE="$(findmnt -no FSTYPE /data/cubelet 2>/dev/null || true)"
-if [[ "${DATA_FSTYPE}" == "xfs" ]]; then
-  pass "/data 为 XFS"
+if [[ "${DATA_FSTYPE}" == "ext4" ]]; then
+  pass "/data 为 ext4"
 else
-  fail "/data 不是 XFS（当前: ${DATA_FSTYPE:-未挂载}），install.sh 会直接终止"
+  fail "/data 不是 ext4（当前: ${DATA_FSTYPE:-未挂载}），文档要求 /data 使用 ext4"
+fi
+
+CUBELET_FSTYPE="$(findmnt -no FSTYPE /data/cubelet 2>/dev/null || true)"
+if [[ "${CUBELET_FSTYPE}" == "xfs" ]]; then
+  pass "/data/cubelet 为 XFS"
+else
+  fail "/data/cubelet 不是 XFS（当前: ${CUBELET_FSTYPE:-未挂载}），install.sh 会直接终止"
 fi
 
 if docker info >/dev/null 2>&1; then
