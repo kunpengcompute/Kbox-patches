@@ -16,11 +16,10 @@
 
 |序号|软件|说明|获取地址|
 |---|---|---|---|
-|1|BoostKit-boostcph-kbox_*_sbx_14.zip|Android Kbox二进制文件包|[获取链接](https://www.hikunpeng.com/boostkit/arm-native#base-soft)|
-|2|Kbox-patches源码|Kbox AOSP补丁、脚本Demo包|[获取链接](https://gitcode.com/boostkit/Kbox-patches.git)<br>分支：dev_AndroidSandbox|
-|3|AOSP源码|版本：android-14.0.0_r75|[获取链接](https://android.googlesource.com/platform/manifest)|
-|4|envd源码|沙箱内部守护服务|[获取链接](https://github.com/e2b-dev/runtime.git)|
-|5|Redroid源码|1. Redroid Modules源码<br>2. Redroid AOSP patch|1. [获取链接](https://github.com/remote-android/local_manifests.git)<br> 2. [获取链接](https://github.com/remote-android/redroid-patches.git)|
+|1|BoostKit-boostcph-kbox_*_sbx_14.zip|Android Kbox二进制文件包|[Kbox二进制文件包](https://www.hikunpeng.com/boostkit/arm-native#base-soft)|
+|2|Kbox-patches源码|Kbox AOSP补丁、脚本Demo包|[Kbox-patches源码](https://gitcode.com/boostkit/Kbox-patches.git)<br>分支：dev_AndroidSandbox|
+|3|AOSP源码|版本：android-14.0.0_r75|[AOSP源码](https://android.googlesource.com/platform/manifest)|
+|4|Redroid源码|1. Redroid Modules源码<br>2. Redroid AOSP patch|1. [Redroid Modules源码](https://github.com/remote-android/local_manifests.git)<br> 2. [Redroid patch源码](https://github.com/remote-android/redroid-patches.git)|
 
 ## 安装编译依赖包
 
@@ -61,12 +60,6 @@ export REPO_URL='https://gerrit.googlesource.com/git-repo'
 repo init -u https://android.googlesource.com/platform/manifest \
   -b android-14.0.0_r75
 repo sync -c  --no-tags -j"$(nproc)"
-
-#拉取runtime（envd）源码
-cd ~/redroid-workspace
-git clone https://github.com/e2b-dev/runtime.git
-cd runtime
-git checkout 1b46ac89015b27f866515150385e6b938c861b7a
 ```
 
 ## 合入Redroid源码
@@ -224,11 +217,10 @@ sudo ./build_redroid.sh all
 
 ```bash
 cd ~/redroid-workspace/Kbox-patches/build
-./build_redroid.sh envd            # 1) 编译 envd 二进制
-./build_redroid.sh patch           # 2) 合入 Kbox-patches 增量 patch
-./build_redroid.sh gms             # 3) 【可选】注入 GMS
-./build_redroid.sh redroid         # 4) 编译 AOSP 镜像
-sudo ./build_redroid.sh pack       # 5) 打包 Docker 镜像
+./build_redroid.sh patch           # 1) 合入 Kbox-patches 增量 patch
+./build_redroid.sh gms             # 2) 【可选】注入 GMS
+./build_redroid.sh redroid         # 3) 编译 AOSP 镜像
+sudo ./build_redroid.sh pack       # 4) 打包 Docker 镜像
 ```
 
 ### 产物与注意事项
