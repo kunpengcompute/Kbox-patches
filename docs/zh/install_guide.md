@@ -10,6 +10,10 @@
 | 内存 | 16*DDR5 DIMM内存-64GB-4800MT/s | 24*DDR5 DIMM内存-64GB-6400MT/s |
 | 操作系统 | openEuler 24.03 LTS SP3 | openEuler 24.03 LTS SP3 |
 
+>![](./public_sys-resources/icon-note.gif) **说明：**
+>
+> 请使用一个独立的NVME SSD做为数据盘，并参考[`/data` 目录配置](#data目录配置)章节进行配置。
+
 ### 软件环境
 
 |序号|软件|说明|获取地址|

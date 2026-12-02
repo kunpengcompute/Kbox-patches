@@ -10,6 +10,10 @@
 | 内存 | 16*DDR5 DIMM内存-64GB-4800MT/s | 24*DDR5 DIMM内存-64GB-6400MT/s |
 | 操作系统 | openEuler 24.03 LTS SP3 | openEuler 24.03 LTS SP3 |
 
+>![](./public_sys-resources/icon-note.gif) **说明：**
+>
+> 请使用一个独立的NVME SSD做为数据盘，并参考[安装指南](./install_guide.md)相关章节进行配置。
+
 ### 软件环境
 
 |序号|软件|说明|获取地址|
@@ -292,7 +296,39 @@ Cubelet 侧任一开关未打开时，脚本虽然仍会带 `--cow-defrag`，Cub
 
 ## 硬件仿真设备参数配置
 
-### 配置属性操作方式
+### 配置GPS系统属性
+
+#### GPS属性说明
+
+>![](./public_sys-resources/icon-note.gif) **说明：**
+>
+>对下表中的参数数据类型说明如下：
+>
+>- double类型参数有效值为15\~16位，若设置的数据有效值超过15\~16位，请采用科学计数法表示。由于double类型有效值位数限制，超出范围的数据会乱码。部分上层应用由于双精度浮点数类型转换，即使在有效数字范围内也存在精度浮动问题。
+>- float类型参数有效值为6\~7位，若设置的数据有效值超过6\~7位，请采用科学计数法表示。由于float类型有效值位数限制，超出范围的数据会乱码。部分上层应用由于浮点数类型转换，在有效数字范围内也存在精度浮动问题。
+
+|配置项名称|含义|类型|取值范围|默认值|说明|
+|---|---|---|---|---|---|
+|persist.gps.mock.latitude| 纬度 |double|纬度范围是[-90,90]度|30.188433度| 默认值为杭州的纬度。因为代码限制，经纬度不能同时设置为零 |
+|persist.gps.mock.longitude| 经度 |double|经度范围是[-180,180]度|120.199818度| 默认值为杭州的经度。因为代码限制，经纬度不能同时设置为零 |
+|persist.gps.mock.altitude| 海拔高度，单位：米 |double|无限制，正负皆可|0米| 默认值表示当前海拔高度为0米 |
+|persist.gps.mock.speed| 表示当前的移动速度，单位：米每秒 |float|[0,400]米每秒|0米每秒| 默认值表示当前处于静止状态，超过400米每秒Android系统会停止上报GPS数据 |
+|persist.gps.mock.bearing| 当前的移动导向角，单位：度 |float|范围[0,360)度|0度| 默认值表示正北方 |
+|persist.gps.mock.accuracy| 表示当前的定位精度，单位：米 |float|大于等于0米|20米| 默认值表示定位误差为正负20米 |
+
+#### 持久化配置属性<a id="GPS持久化配置"></a>
+
+请在编译Redroid镜像时（具体方法参考[编译指南](./compile_guide.md)），将相关硬件仿真参数配置到AOSP源码`device/redroid/redroid.prop`文件，并编译生成镜像，构建的镜像即包含持久化配置参数。
+
+>![](./public_sys-resources/icon-note.gif) **说明：**
+>
+>请确保`device/redroid/redroid.prop`中配置的参数与其他文件（如`device/redroid/redroid.mk`等）中配置无冲突，否则会导致镜像编译失败。
+
+#### 临时配置属性
+
+以下方法仅作为测试场景临时调试的参考，不建议在正式业务场景使用。业务场景请参照[持久化配置](#GPS持久化配置)章节。
+
+##### 连接沙箱
 
 在进行配置属性前，需要先连接沙箱、进入沙箱，然后进行相应的属性操作。
 
@@ -315,29 +351,7 @@ Cubelet 侧任一开关未打开时，脚本虽然仍会带 `--cow-defrag`，Cub
     >
     >在本文档使用的**adb**命令中，10.100.x.x代指沙箱IP地址，请根据实际IP替换。
 
-### 配置系统属性
-
-#### 配置GPS系统属性
-
-##### GPS属性说明
-
->![](./public_sys-resources/icon-note.gif) **说明：**
->
->对下表中的参数数据类型说明如下：
->
->- double类型参数有效值为15\~16位，若设置的数据有效值超过15\~16位，请采用科学计数法表示。由于double类型有效值位数限制，超出范围的数据会乱码。部分上层应用由于双精度浮点数类型转换，即使在有效数字范围内也存在精度浮动问题。
->- float类型参数有效值为6\~7位，若设置的数据有效值超过6\~7位，请采用科学计数法表示。由于float类型有效值位数限制，超出范围的数据会乱码。部分上层应用由于浮点数类型转换，在有效数字范围内也存在精度浮动问题。
-
-|配置项名称|含义|类型|取值范围|默认值|说明|
-|---|---|---|---|---|---|
-|persist.gps.mock.latitude| 纬度 |double|纬度范围是[-90,90]度|30.188433度| 默认值为杭州的纬度。Android 11因为代码限制，经纬度不能同时设置为零 |
-|persist.gps.mock.longitude| 经度 |double|经度范围是[-180,180]度|120.199818度| 初始值为杭州的经度。Android 11因为代码限制，经纬度不能同时设置为零 |
-|persist.gps.mock.altitude| 海拔高度，单位：米 |double|无限制，正负皆可|0米| 初始值表示当前海拔高度为0米 |
-|persist.gps.mock.speed| 表示当前的移动速度，单位：米每秒 |float|[0,400]米每秒|0米每秒| 初始值表示当前处于静止状态，超过400米每秒Android系统会停止上报GPS数据 |
-|persist.gps.mock.bearing| 当前的移动导向角，单位：度 |float|范围[0,360)度|0度| 初始值表示正北方 |
-|persist.gps.mock.accuracy| 表示当前的定位精度，单位：米 |float|大于等于0米|20米| 初始值表示定位误差为正负20米 |
-
-##### 配置属性示例
+##### 配置示例
 
 1. 调用**setprop**方法设置当前属性的值，以gps.mock.latitude和gps.mock.longitude系统属性为例，其他属性设置方式相同。
 
@@ -387,9 +401,9 @@ Cubelet 侧任一开关未打开时，脚本虽然仍会带 `--cow-defrag`，Cub
 
 5. 检查Location Service的GPS数据值与设定值是否一致。
 
-#### 配置Telephony系统属性
+### 配置Telephony系统属性
 
-##### Telephony属性说明
+#### Telephony属性说明
 
 |配置项名称|含义|类型|取值范围|默认值|说明|
 |---|---|---|---|---|---|
@@ -406,7 +420,42 @@ Cubelet 侧任一开关未打开时，脚本虽然仍会带 `--cow-defrag`，Cub
 >- 所有属性设置后，需重启对应系统服务进程`zygote`或`modem_simulator-daemon`以生效，具体见下文详细步骤。
 >- 设置参数时，会判断字符和长度是否合法，判断非法则采用默认值。
 
-##### 配置属性示例
+#### 持久化配置属性<a id="Telephony持久化配置"></a>
+
+请在编译Redroid镜像时（具体方法参考[编译指南](./compile_guide.md)），将相关硬件仿真参数配置到AOSP源码`device/redroid/redroid.prop`文件，并编译生成镜像，构建的镜像即包含持久化配置参数。
+
+>![](./public_sys-resources/icon-note.gif) **说明：**
+>
+>请确保`device/redroid/redroid.prop`中配置的参数与其他文件（如`device/redroid/redroid.mk`等）中配置无冲突，否则会导致镜像编译失败。
+
+#### 临时配置属性
+
+以下方法仅作为测试场景临时调试的参考，不建议在正式业务场景使用。业务场景请参照[持久化配置](#Telephony持久化配置)章节。
+
+##### 连接沙箱
+
+在进行配置属性前，需要先连接沙箱、进入沙箱，然后进行相应的属性操作。
+
+1. 正常启动沙箱，并确认沙箱的IP信息。
+2. 在服务器侧，通过**adb**命令行连接沙箱实例。
+
+    ```bash
+    adb connect 10.100.x.x:5555
+    ```
+
+3. 通过**adb**命令行进入沙箱。
+
+    ```bash
+    adb -s 10.100.x.x:5555 shell
+    ```
+
+    进入沙箱后即可执行相应的云手机参数配置命令。
+
+    >![](./public_sys-resources/icon-note.gif) **说明：**
+    >
+    >在本文档使用的**adb**命令中，10.100.x.x代指沙箱IP地址，请根据实际IP替换。
+
+##### 配置示例
 
 1. 调用**setprop**方法设置“IMEI”值。
 
@@ -553,16 +602,28 @@ Cubelet 侧任一开关未打开时，脚本虽然仍会带 `--cow-defrag`，Cub
 
 以下四个参数已固化为代码默认值，通常无需下发；静态采样例程默认使用最高级等价优化版（优先 opt3，无 opt3 时回退 opt2/opt）：
 
-```bash
-setprop debug.sf.swiftshader_footprint_threshold 0.5
-setprop debug.sf.swiftshader_shortchain 1
-setprop debug.sf.swiftshader_workers 2
-setprop debug.sf.swiftshader_marl_spin_us 200
-```
+| 配置项名称 | 配置值 |
+| -- | -- |
+|debug.sf.swiftshader_footprint_threshold|0.5|
+|debug.sf.swiftshader_shortchain|1|
+|debug.sf.swiftshader_workers|2|
+|debug.sf.swiftshader_marl_spin_us|200|
 
 对于4C8G、720×1280、2×超分的云手机场景，建议保持上述默认值；其他规格可根据实际超分倍数调整`debug.sf.swiftshader_workers`。
 
-### 软渲染属性配置示例
+### 持久化配置属性<a id="软渲染持久化配置"></a>
+
+请在编译Redroid镜像时（具体方法参考[编译指南](./compile_guide.md)），将相关硬件仿真参数配置到AOSP源码`device/redroid/redroid.prop`文件，并编译生成镜像，构建的镜像即包含持久化配置参数。
+
+>![](./public_sys-resources/icon-note.gif) **说明：**
+>
+>请确保`device/redroid/redroid.prop`中配置的参数与其他文件（如`device/redroid/redroid.mk`等）中配置无冲突，否则会导致镜像编译失败。
+
+### 临时配置属性
+
+以下方法仅作为测试场景临时调试的参考，不建议在正式业务场景使用。业务场景请参照[持久化配置](#软渲染持久化配置)章节。
+
+配置示例如下：
 
 1. 正常启动沙箱，并确认沙箱IP信息。
 2. 在服务器侧通过**adb**连接沙箱并进入shell。
