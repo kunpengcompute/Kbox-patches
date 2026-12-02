@@ -28,6 +28,9 @@
 #                     a14   -> config_server + modem_simulator
 #                     a15/16-> secure_env
 #                     a14 的 secure_env 裁剪是后续 patch 的前提，始终应用，不受该开关影响
+#                     true : 应用当前全部补丁（最新状态）
+#                     false: 只保留 afc2be3 基线已有的补丁，AOSP 源码回到该基线状态
+#                            （仅影响 AOSP 补丁集，host 脚本与文档不受影响）
 #
 # Examples:
 #   ./build_cf.sh /home/user/aosp
@@ -300,21 +303,40 @@ for repo in $PATCHED_REPOS; do
     fi
 done
 
+# trim=false 时 a15/a16 不重建 qemu/crosvm bootloader；这里把 prebuilts
+# 恢复到仓库原始状态，避免上次 trim=true 构建留下的产物污染基线结果。
+if [ "$TRIM_HOST_PROCESSES" != "true" ] && [ "$ANDROID_VERSION" != "a14" ]; then
+    prebuilts_repo="$AOSP_ROOT/device/google/cuttlefish_prebuilts"
+    if [ -d "$prebuilts_repo" ]; then
+        echo "    Reset: device/google/cuttlefish_prebuilts"
+        git -C "$prebuilts_repo" checkout -q HEAD -- . 2>/dev/null || true
+        git -C "$prebuilts_repo" clean -fdq 2>/dev/null || true
+    fi
+fi
+
 # Apply all patches using git apply from each repo root.
 # git apply is required (not patch) because some patches contain binary diffs
 # (GIT binary patch) which the traditional patch tool does not support.
 #
-# --trim-host-processes=false 时跳过可选裁剪 patch：
-#   a14   : trim-config-server（config_server + modem_simulator）
-#   a15/16: trim-secure-env（secure_env）
-# a14 的 trim-secure-env 是后续 patch 的前提，始终应用。
+# --trim-host-processes 同时决定 AOSP 补丁集的形态：
+#   true : 应用全部最新补丁（当前状态）
+#   false: 只保留 afc2be3 已有的补丁，回到该基线的 AOSP 源码状态
 should_skip_trim_patch() {
     local rel_path="$1"
     if [ "$TRIM_HOST_PROCESSES" = "true" ]; then
+        # 仅在 trim=false 下使用的历史兼容补丁
+        if [[ "$rel_path" == *legacy* ]]; then
+            return 0
+        fi
         return 1
     fi
+    # trim=false：跳过 afc2be3 之后新增的功能补丁
+    case "$rel_path" in
+        *configurable-noop-display*|*drop-static-eth*|*eth1-framework-network*|*bypass-oemlock-without-secure-env*)
+            return 0 ;;
+    esac
     if [[ "$rel_path" == *trim-secure-env* ]]; then
-        # a14 的 secure_env 裁剪是后续 patch 的前提，始终应用
+        # a14 的 secure_env 裁剪在基线中始终应用
         if [ "$ANDROID_VERSION" = "a14" ]; then
             return 1
         fi
@@ -369,7 +391,7 @@ done
 
 echo "[3/5] Building bootloaders from U-Boot source..."
 build_stratovirt_bootloader
-if [ "$ANDROID_VERSION" != "a14" ]; then
+if [ "$ANDROID_VERSION" != "a14" ] && [ "$TRIM_HOST_PROCESSES" = "true" ]; then
     build_prebuilt_bootloaders
 fi
 
