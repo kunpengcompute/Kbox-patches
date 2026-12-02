@@ -1,0 +1,76 @@
+Subject: [PATCH] fall back when DeviceConfig is unavailable
+
+config_server 裁剪后 guest 侧不再有 DeviceConfig：
+DeviceConfigHelper 提前返回、GetDeviceConfig 空指针保护、输入服务回落到 720x1280。
+
+diff --git a/common/libs/device_config/device_config_shared.cpp b/common/libs/device_config/device_config_shared.cpp
+index ac4f8b46f..a250cb54c 100644
+--- a/common/libs/device_config/device_config_shared.cpp
++++ b/common/libs/device_config/device_config_shared.cpp
+@@ -20,6 +20,11 @@ namespace cuttlefish {
+ 
+ DeviceConfig GetDeviceConfig() {
+   const auto device_config_helper = cuttlefish::DeviceConfigHelper::Get();
++  if (!device_config_helper) {
++    // config_server 未启用（已裁剪）时返回空的 DeviceConfig。
++    // 调用方（如 DisplayFinder）会据此回落到默认/无显示配置，而不是崩溃。
++    return DeviceConfig();
++  }
+   return device_config_helper->GetDeviceConfig();
+ }
+ 
+diff --git a/common/libs/device_config/guest_device_config.cpp b/common/libs/device_config/guest_device_config.cpp
+index 662074875..c3c21edc3 100644
+--- a/common/libs/device_config/guest_device_config.cpp
++++ b/common/libs/device_config/guest_device_config.cpp
+@@ -59,6 +59,12 @@ bool GetRawFromServer(DeviceConfig* data) {
+ }  // namespace
+ 
+ std::unique_ptr<DeviceConfigHelper> DeviceConfigHelper::Get() {
++  // config_server 已裁剪时不会设置该属性；直接返回，避免 6 x 5s 的重试阻塞开机。
++  if (property_get_int64("ro.boot.cuttlefish_config_server_port", -1) < 0) {
++    LOG(INFO) << "config server port property absent; skip DeviceConfig";
++    return nullptr;
++  }
++
+   DeviceConfig device_config;
+ 
+   int attempts_remaining = 1 + kRetries;
+diff --git a/guest/commands/vsoc_input_service/vsoc_input_service.cpp b/guest/commands/vsoc_input_service/vsoc_input_service.cpp
+index 6d39a811d..097f402c6 100644
+--- a/guest/commands/vsoc_input_service/vsoc_input_service.cpp
++++ b/guest/commands/vsoc_input_service/vsoc_input_service.cpp
+@@ -61,19 +61,23 @@ bool VSoCInputService::SetUpDevices() {
+     return false;
+   }
+ 
++  // config_server 已裁剪时拿不到 DeviceConfig；回落到与 HWC 无显示配置一致的
++  // 720x1280，保证触摸仍可用（否则整个输入服务会退出）。
++  uint32_t width = 720;
++  uint32_t height = 1280;
+   auto config_helper = cuttlefish::DeviceConfigHelper::Get();
+-  if (!config_helper) {
+-    LOG(ERROR) << "Failed to open device config";
+-    return false;
++  if (config_helper) {
++    const auto& device_config = config_helper->GetDeviceConfig();
++    if (device_config.display_config_size() > 0) {
++      const auto& display_config = device_config.display_config(0);
++      width = display_config.width();
++      height = display_config.height();
++    }
++  } else {
++    LOG(WARNING) << "Device config unavailable; using default 720x1280 display";
+   }
+ 
+-  const auto& device_config = config_helper->GetDeviceConfig();
+-  CHECK_GE(device_config.display_config_size(), 1);
+-  const auto& display_config = device_config.display_config(0);
+-
+-  virtual_touchscreen_.reset(
+-      new VirtualTouchScreen(display_config.width(),
+-                             display_config.height()));
++  virtual_touchscreen_.reset(new VirtualTouchScreen(width, height));
+   if (!virtual_touchscreen_->SetUp()) {
+     return false;
+   }

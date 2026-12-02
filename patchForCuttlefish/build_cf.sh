@@ -16,16 +16,18 @@
 # Build cuttlefish for arm64 target with patches applied.
 #
 # Usage:
-#   ./build_cf.sh <AOSP_ROOT> [ANDROID_VERSION] [TARGET] [TARGET_TYPE] [--damon] [--trim-secure-env=true|false]
+#   ./build_cf.sh <AOSP_ROOT> [ANDROID_VERSION] [TARGET] [TARGET_TYPE] [--damon] [--trim-host-processes=true|false]
 #
 #   AOSP_ROOT       : (required) absolute path to AOSP source tree
 #   ANDROID_VERSION : (optional) target Android version: a14|a15|a16, default: a14
 #   TARGET          : (optional) lunch target override, auto-detected by version
 #   TARGET_TYPE     : (optional) build variant: user|userdebug|eng, default: eng
 #   --damon         : (optional) build DAMON kernel and replace prebuilt kernel/modules
-#   --trim-secure-env=true|false
-#                   : (optional) apply *trim-secure-env* patches or not.
-#                     default: a14=true (false not supported), a15/a16=false
+#   --trim-host-processes=true|false
+#                   : (optional) trim host processes or not. default: false (keep them)
+#                     a14   -> config_server + modem_simulator
+#                     a15/16-> secure_env
+#                     a14 的 secure_env 裁剪是后续 patch 的前提，始终应用，不受该开关影响
 #
 # Examples:
 #   ./build_cf.sh /home/user/aosp
@@ -34,18 +36,18 @@
 
 set -euo pipefail
 
-# ── DAMON / trim-secure-env 选项解析 ───────────────────
+# ── DAMON / trim-host-processes 选项解析 ───────────────
 DAMON_MODE=false
-TRIM_SECURE_ENV=""    # empty: use version default below
+TRIM_HOST_PROCESSES=""    # empty: use version default below
 ARGS=()
 for arg in "$@"; do
     case "$arg" in
         --damon)
             DAMON_MODE=true ;;
-        --trim-secure-env=true|--trim-secure-env=false)
-            TRIM_SECURE_ENV="${arg#*=}" ;;
-        --trim-secure-env*)
-            echo "ERROR: invalid '$arg', use --trim-secure-env=true or --trim-secure-env=false."
+        --trim-host-processes=true|--trim-host-processes=false)
+            TRIM_HOST_PROCESSES="${arg#*=}" ;;
+        --trim-host-processes*)
+            echo "ERROR: invalid '$arg', use --trim-host-processes=true or --trim-host-processes=false."
             exit 1 ;;
         *)
             ARGS+=("$arg") ;;
@@ -71,12 +73,9 @@ case "$ANDROID_VERSION" in
         DEFAULT_TARGET="aosp_cf_arm64_only_phone"
         TARGET="${3:-$DEFAULT_TARGET}"
         TARGET_TYPE="${4:-eng}"
-        # a14 does not need secure_env, and later a14 patches depend on trim-secure-env
-        TRIM_SECURE_ENV="${TRIM_SECURE_ENV:-true}"
-        if [ "$TRIM_SECURE_ENV" = "false" ]; then
-            echo "ERROR: --trim-secure-env=false is not supported for a14 (later a14 patches depend on it)."
-            exit 1
-        fi
+        # a14 does not need secure_env; that trim is mandatory for later a14 patches.
+        # config_server / modem_simulator are kept by default (formal solution).
+        TRIM_HOST_PROCESSES="${TRIM_HOST_PROCESSES:-false}"
         ;;
     a15)
         UBOOT_REV="1ed8f8bde33ebbe2d12ccec4d882810bdbd3c3dd"
@@ -84,8 +83,8 @@ case "$ANDROID_VERSION" in
         DEFAULT_TARGET="aosp_cf_arm64_only_phone"
         TARGET="${3:-$DEFAULT_TARGET}"
         TARGET_TYPE="${4:-eng}"
-        # a15 needs secure_env (keymaster/gatekeeper/oemlock/keymint FIFOs)
-        TRIM_SECURE_ENV="${TRIM_SECURE_ENV:-false}"
+        # a15 keeps secure_env by default (keymaster/gatekeeper/oemlock/keymint FIFOs)
+        TRIM_HOST_PROCESSES="${TRIM_HOST_PROCESSES:-false}"
         ;;
     a16)
         UBOOT_REV="7b79f5b573949b55c0c794ee971a57849ad6ec1c"
@@ -93,8 +92,8 @@ case "$ANDROID_VERSION" in
         DEFAULT_TARGET="aosp_cf_arm64_only_phone"
         TARGET="${3:-$DEFAULT_TARGET}"
         TARGET_TYPE="${4:-eng}"
-        # a16 needs secure_env (keymaster/gatekeeper/oemlock/keymint FIFOs)
-        TRIM_SECURE_ENV="${TRIM_SECURE_ENV:-false}"
+        # a16 keeps secure_env by default (keymaster/gatekeeper/oemlock/keymint FIFOs)
+        TRIM_HOST_PROCESSES="${TRIM_HOST_PROCESSES:-false}"
         ;;
     *)
         echo "ERROR: Unsupported ANDROID_VERSION '$ANDROID_VERSION'. Use 'a14', 'a15' or 'a16'."
@@ -105,14 +104,21 @@ esac
 # ── paths ───────────────────────────────────────────────────
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PATCH_ROOT="$SCRIPT_DIR/patchForCuttlefish-$ANDROID_VERSION"
+KERNEL_ROOT="${KERNEL_ROOT:-$SCRIPT_DIR/../kernelForCuttlefish}"
+KERNEL_VER_DIR="$KERNEL_ROOT/kernelForCuttlefish-$ANDROID_VERSION"
 ENVD_BINARY="$SCRIPT_DIR/envd-android-arm64"
 CF_DIR="$AOSP_ROOT/device/google/cuttlefish"
 ENVD_DEST="$CF_DIR/envd/envd-android-arm64"
 UBOOT_SRC="$AOSP_ROOT/u-boot"
 UBOOT_OUT="${OUT_DIR:-$AOSP_ROOT/out}/bootloader-stratovirt"
-if [[ "$UBOOT_OUT" != /* ]]; then
-    UBOOT_OUT="$AOSP_ROOT/$UBOOT_OUT"
-fi
+UBOOT_QEMU_OUT="${OUT_DIR:-$AOSP_ROOT/out}/bootloader-qemu"
+UBOOT_CROSVM_OUT="${OUT_DIR:-$AOSP_ROOT/out}/bootloader-crosvm"
+for uboot_out_var in UBOOT_OUT UBOOT_QEMU_OUT UBOOT_CROSVM_OUT; do
+    if [[ "${!uboot_out_var}" != /* ]]; then
+        printf -v "$uboot_out_var" '%s' "$AOSP_ROOT/${!uboot_out_var}"
+    fi
+done
+PREBUILTS_BOOTLOADER_DIR="$AOSP_ROOT/device/google/cuttlefish_prebuilts/bootloader"
 UBOOT_REPO_URL="${UBOOT_REPO_URL:-https://android.googlesource.com/platform/external/u-boot}"
 UBOOT_CLANG_BIN="${UBOOT_CLANG_BIN:-$AOSP_ROOT/prebuilts/clang/host/linux-x86/$UBOOT_CLANG_VERSION/bin}"
 JOBS="${JOBS:-$(nproc)}"
@@ -177,6 +183,60 @@ build_stratovirt_bootloader() (
     install -m 644 "$UBOOT_SRC/Licenses/gpl-2.0.txt" "$CF_DIR/build/bootloader/LICENSE"
 )
 
+build_uboot_variant() (
+    local build_config="$1"
+    local out_dir="$2"
+    export PATH="$UBOOT_CLANG_BIN:$PATH"
+    ROOT_DIR="$AOSP_ROOT"
+    # Reuse the same configuration as the native U-Boot Bazel target.
+    source "$UBOOT_SRC/$build_config"
+    export KCONFIG_CONFIG="$UBOOT_SRC/configs/$DEFCONFIG"
+    local defconfig_path="$KCONFIG_CONFIG"
+    trap 'rm -f "$defconfig_path"' EXIT
+    # Native build configs split command arguments across lines.
+    eval "${PRE_DEFCONFIG_CMDS//$'\n'/ }"
+    unset KCONFIG_CONFIG
+
+    local make_args=(
+        -C "$UBOOT_SRC" O="$out_dir" ARCH=arm
+        HOSTCC=cc CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=llvm-
+        LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy
+        OBJDUMP=llvm-objdump STRIP=llvm-strip
+    )
+    make "${make_args[@]}" "$DEFCONFIG"
+    make "${make_args[@]}" -j"$JOBS" u-boot.bin
+)
+
+# Rebuild the qemu/crosvm U-Boot images that used to be patched as prebuilt
+# binaries. The oemlock bypass now comes from the u-boot-0002 source patch.
+build_prebuilt_bootloaders() {
+    if ! grep -q "Cuttlefish can boot without secure_env" \
+        "$UBOOT_SRC/boot/android_bootloader_oemlock.c"; then
+        echo "ERROR: U-Boot oemlock bypass patch is not applied."
+        return 1
+    fi
+
+    echo "  Building qemu_aarch64 bootloader..."
+    build_uboot_variant build.config.qemu.aarch64 "$UBOOT_QEMU_OUT"
+    if ! grep -qx 'CONFIG_ANDROID_BOOTLOADER_OEMLOCK_CONSOLE=y' "$UBOOT_QEMU_OUT/.config"; then
+        echo "ERROR: qemu_aarch64 U-Boot does not enable the oemlock console."
+        return 1
+    fi
+
+    echo "  Building crosvm_aarch64 bootloader..."
+    build_uboot_variant build.config.crosvm.aarch64 "$UBOOT_CROSVM_OUT"
+    if ! grep -qx 'CONFIG_ANDROID_BOOTLOADER_OEMLOCK_CONSOLE=y' "$UBOOT_CROSVM_OUT/.config"; then
+        echo "ERROR: crosvm_aarch64 U-Boot does not enable the oemlock console."
+        return 1
+    fi
+
+    install -D -m 644 "$UBOOT_QEMU_OUT/u-boot.bin" \
+        "$PREBUILTS_BOOTLOADER_DIR/qemu_aarch64/u-boot.bin"
+    install -D -m 644 "$UBOOT_CROSVM_OUT/u-boot.bin" \
+        "$PREBUILTS_BOOTLOADER_DIR/crosvm_aarch64/u-boot.bin"
+    echo "  Installed qemu/crosvm bootloaders into cuttlefish_prebuilts."
+}
+
 # ── validate ───────────────────────────────────────────────
 if [ ! -d "$PATCH_ROOT" ]; then
     echo "ERROR: patch directory not found: $PATCH_ROOT"
@@ -196,7 +256,7 @@ echo "  AOSP root       : $AOSP_ROOT"
 echo "  Android version : $ANDROID_VERSION"
 echo "  Target          : $TARGET"
 echo "  Variant         : $TARGET_TYPE"
-echo "  Trim secure_env : $TRIM_SECURE_ENV"
+echo "  Trim host procs : $TRIM_HOST_PROCESSES"
 echo "============================================"
 
 # ── Step 1: apply all patches ──────────────────────────────
@@ -204,8 +264,13 @@ echo ""
 # ── [0/5] DAMON 内核构建 (仅 --damon 模式) ──────
 if $DAMON_MODE; then
     echo "[0/5] Building DAMON kernel for $ANDROID_VERSION..."
-    bash "$SCRIPT_DIR/kernel/build_$ANDROID_VERSION.sh" "$AOSP_ROOT"
-    bash "$SCRIPT_DIR/kernel/modules_$ANDROID_VERSION.sh" "$AOSP_ROOT"
+    if [ ! -d "$KERNEL_VER_DIR" ]; then
+        echo "ERROR: kernel build directory not found: $KERNEL_VER_DIR"
+        echo "       set KERNEL_ROOT to the kernelForCuttlefish directory."
+        exit 1
+    fi
+    bash "$KERNEL_VER_DIR/build.sh" "$AOSP_ROOT"
+    bash "$KERNEL_VER_DIR/modules.sh" "$AOSP_ROOT"
     echo "[0/5] DAMON kernel build complete."
     echo ""
 fi
@@ -238,13 +303,36 @@ done
 # Apply all patches using git apply from each repo root.
 # git apply is required (not patch) because some patches contain binary diffs
 # (GIT binary patch) which the traditional patch tool does not support.
+#
+# --trim-host-processes=false 时跳过可选裁剪 patch：
+#   a14   : trim-config-server（config_server + modem_simulator）
+#   a15/16: trim-secure-env（secure_env）
+# a14 的 trim-secure-env 是后续 patch 的前提，始终应用。
+should_skip_trim_patch() {
+    local rel_path="$1"
+    if [ "$TRIM_HOST_PROCESSES" = "true" ]; then
+        return 1
+    fi
+    if [[ "$rel_path" == *trim-secure-env* ]]; then
+        # a14 的 secure_env 裁剪是后续 patch 的前提，始终应用
+        if [ "$ANDROID_VERSION" = "a14" ]; then
+            return 1
+        fi
+        return 0
+    fi
+    if [[ "$rel_path" == *trim-config-server* ]]; then
+        return 0
+    fi
+    return 1
+}
+
 echo "  Applying patches..."
 find "$PATCH_ROOT" -name '*.patch' -type f | sort | while read -r patch_file; do
     rel_path="${patch_file#$PATCH_ROOT/}"
     repo_subdir="$(dirname "$rel_path")"
     repo_absdir="$AOSP_ROOT/$repo_subdir"
-    if [ "$TRIM_SECURE_ENV" = "false" ] && [[ "$rel_path" == *trim-secure-env* ]]; then
-        echo "    Skipping: $rel_path (--trim-secure-env=false)"
+    if should_skip_trim_patch "$rel_path"; then
+        echo "    Skipping: $rel_path (--trim-host-processes=false)"
         continue
     fi
     echo "    Patching: $rel_path"
@@ -279,8 +367,11 @@ for repo in $PATCHED_REPOS; do
     find "$repo_dir" -name '*.orig' -delete 2>/dev/null || true
 done
 
-echo "[3/5] Building StratoVirt bootloader from U-Boot source..."
+echo "[3/5] Building bootloaders from U-Boot source..."
 build_stratovirt_bootloader
+if [ "$ANDROID_VERSION" != "a14" ]; then
+    build_prebuilt_bootloaders
+fi
 
 # ── Step 4: build ──────────────────────────────────────────
 echo ""
@@ -309,11 +400,20 @@ ANDROID_QUIET_BUILD=true make dist -j"${JOBS}"
 
 # Check that dist packaged this build's firmware, including its exact contents.
 HOST_PACKAGE="${DIST_DIR:-${OUT_DIR:-$AOSP_ROOT/out}/dist}/cvd-host_package.tar.gz"
-BOOTLOADER_MEMBER="$(tar -tzf "$HOST_PACKAGE" | grep -E '^(\./)?etc/bootloader_aarch64/bootloader\.stratovirt$')" || BOOTLOADER_MEMBER=""
-if [ -z "$BOOTLOADER_MEMBER" ] ||
-    ! tar -xOf "$HOST_PACKAGE" "$BOOTLOADER_MEMBER" | cmp - "$UBOOT_OUT/u-boot.bin"; then
-    echo "ERROR: $HOST_PACKAGE does not contain the newly built StratoVirt bootloader."
-    exit 1
+check_packaged_bootloader() {
+    local member="$1"
+    local built="$2"
+    local found
+    found="$(tar -tzf "$HOST_PACKAGE" | grep -E "^(\./)?${member}$")" || found=""
+    if [ -z "$found" ] || ! tar -xOf "$HOST_PACKAGE" "$found" | cmp -s - "$built"; then
+        echo "ERROR: $HOST_PACKAGE does not contain the newly built $member."
+        exit 1
+    fi
+}
+check_packaged_bootloader etc/bootloader_aarch64/bootloader.stratovirt "$UBOOT_OUT/u-boot.bin"
+if [ "$ANDROID_VERSION" != "a14" ]; then
+    check_packaged_bootloader etc/bootloader_aarch64/bootloader.qemu "$UBOOT_QEMU_OUT/u-boot.bin"
+    check_packaged_bootloader etc/bootloader_aarch64/bootloader.crosvm "$UBOOT_CROSVM_OUT/u-boot.bin"
 fi
 
 echo ""

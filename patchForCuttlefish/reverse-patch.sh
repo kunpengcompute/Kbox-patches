@@ -1,3 +1,4 @@
+#!/bin/bash
 # Copyright 2026 Huawei Technologies Co., Ltd.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -15,8 +16,6 @@
 # To reverse all modifications from aosp code.
 # ./reverse-patch.sh [aosp path] patch: remove modification of repositories in AOSP based on existed patches
 # ./reverse-patch.sh [aosp path] all: remove all modification of repositories in AOSP
-
-#!/bin/bash
 
 reverse_by_patch() {
     SOURCE_DIR="$(pwd)"

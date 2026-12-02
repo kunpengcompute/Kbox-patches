@@ -1,0 +1,13 @@
+diff --git a/drivers/virtio/Kconfig b/drivers/virtio/Kconfig
+index 8f4730f..5742715 100644
+--- a/drivers/virtio/Kconfig
++++ b/drivers/virtio/Kconfig
+@@ -61,7 +61,7 @@ config VIRTIO_PCI
+ 	  If unsure, say M.
+ 
+ config VIRTIO_PCI_LEGACY
+-	bool "Support for legacy virtio draft 0.9.X and older devices"
++	tristate "Support for legacy virtio draft 0.9.X and older devices"
+ 	default y
+ 	depends on VIRTIO_PCI
+ 	select VIRTIO_PCI_LIB_LEGACY
