@@ -27,7 +27,7 @@
 #     images/<ver>/*.zip，自动解压到 <版本目录>；
 #   - 全局分配实例号（--instance_nums），CID/端口/tap 按实例号区分，多版本多实例可共存；
 #   - 每个实例独立的 --instance_dir/--assembly_dir，stop 时只停这一个实例；
-#   - 所有版本启动前自动调用 network/setup_network.sh 配好 tap/DHCP/NAT，
+#   - 所有版本启动前自动调用 network/setup_network.sh 配好 tap/静态网络/NAT，
 #     客户机就绪后由后台任务关闭 captive portal；
 #   - tap 设备等公共准备自动完成；
 #   - 两种后端都只依赖 assemble_cvd 组装与网络配置，随后直接拉起 qemu/stratovirt，
@@ -140,7 +140,7 @@ next_id() {
     echo "$ver-$n"
 }
 
-# 回收某实例号占用的网络资源（DHCP/NAT 与三条 tap）
+# 回收某实例号占用的网络资源（NAT 与三条 tap）
 teardown_slot_net() {
     local ver="$1" slot="$2" p t
     if [ -x "$NET_SCRIPT" ]; then
@@ -299,7 +299,7 @@ allocate_instance() {
     tap=$(printf 'cvd-etap-%02d' "$slot")
 }
 
-# 4. tap 与网络：qemu 不会自动创建 tap；DHCP/NAT 必须在 guest 启动前就绪
+# 4. tap 与网络：qemu 不会自动创建 tap；静态网络/NAT 必须在 guest 启动前就绪
 prepare_network() {
     local p t
     for p in wtap mtap etap; do

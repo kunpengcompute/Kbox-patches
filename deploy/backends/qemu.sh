@@ -85,6 +85,13 @@ DISPLAY_BOOTCONFIG="$DISPLAY_BOOTCONFIG androidboot.lcd_width=$CVD_WIDTH"
 DISPLAY_BOOTCONFIG="$DISPLAY_BOOTCONFIG androidboot.lcd_height=$CVD_HEIGHT"
 DISPLAY_BOOTCONFIG="$DISPLAY_BOOTCONFIG androidboot.lcd_density=$CVD_DPI"
 DISPLAY_BOOTCONFIG="$DISPLAY_BOOTCONFIG androidboot.lcd_refresh_hz=$CVD_REFRESH"
+# 每实例静态网络：由实例号（CID=实例号+2）预先分配，固定不变。
+# guest 侧 Connectivity 读取 ro.boot.eth1_static_*，把 eth1 以静态方式交给
+# IpClient/NetworkAgent，host 不再需要 dnsmasq 提供 DHCP/DNS。
+NET_OCTET=$((97 + CVD_SLOT))
+DISPLAY_BOOTCONFIG="$DISPLAY_BOOTCONFIG androidboot.eth1_static_ip=192.168.$NET_OCTET.100/24"
+DISPLAY_BOOTCONFIG="$DISPLAY_BOOTCONFIG androidboot.eth1_static_gw=192.168.$NET_OCTET.1"
+DISPLAY_BOOTCONFIG="$DISPLAY_BOOTCONFIG androidboot.eth1_static_dns=223.5.5.5,114.114.114.114"
 args+=(--extra_bootconfig_args="$DISPLAY_BOOTCONFIG")
 
 cd "$CVD_DIR" || exit 1

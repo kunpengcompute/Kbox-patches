@@ -1,0 +1,67 @@
+diff --git a/service-t/src/com/android/server/ethernet/EthernetTracker.java b/service-t/src/com/android/server/ethernet/EthernetTracker.java
+index 5ba2096..01d5ff4 100644
+--- a/service-t/src/com/android/server/ethernet/EthernetTracker.java
++++ b/service-t/src/com/android/server/ethernet/EthernetTracker.java
+@@ -49,6 +49,7 @@ import android.os.ConditionVariable;
+ import android.os.Handler;
+ import android.os.RemoteCallbackList;
+ import android.os.RemoteException;
++import android.os.SystemProperties;
+ import android.system.ErrnoException;
+ import android.system.Os;
+ import android.system.OsConstants;
+@@ -869,12 +870,54 @@ public class EthernetTracker {
+     private IpConfiguration getOrCreateIpConfiguration(String iface) {
+         IpConfiguration ret = mIpConfigurations.get(iface);
+         if (ret != null) return ret;
++        // [KBOX] Prefer the per-instance static configuration passed through bootconfig by
++        // the host launcher. eth1 stays managed by IpClient/NetworkAgent (so it can become
++        // the default network) while no host-side DHCP/DNS daemon is needed.
++        ret = getBootconfigStaticIpConfiguration(iface);
++        if (ret != null) return ret;
+         ret = new IpConfiguration();
+         ret.setIpAssignment(IpAssignment.DHCP);
+         ret.setProxySettings(ProxySettings.NONE);
+         return ret;
+     }
+ 
++    /**
++     * [KBOX] Builds an {@link IpConfiguration} from the per-instance static IPv4 parameters
++     * that the host launcher writes into bootconfig:
++     * <pre>
++     *   androidboot.&lt;iface&gt;_static_ip=&lt;ipv4/prefix&gt;
++     *   androidboot.&lt;iface&gt;_static_gw=&lt;ipv4&gt;
++     *   androidboot.&lt;iface&gt;_static_dns=&lt;ipv4&gt;[,&lt;ipv4&gt;...]
++     * </pre>
++     * Returns {@code null} when no static address is configured for the interface, in which
++     * case the default DHCP configuration is used.
++     */
++    @Nullable
++    private static IpConfiguration getBootconfigStaticIpConfiguration(String iface) {
++        final String prefix = "ro.boot." + iface + "_static_";
++        final String ip = SystemProperties.get(prefix + "ip");
++        if (TextUtils.isEmpty(ip)) return null;
++        final StaticIpConfiguration.Builder builder =
++                new StaticIpConfiguration.Builder().setIpAddress(new LinkAddress(ip));
++        final String gateway = SystemProperties.get(prefix + "gw");
++        if (!TextUtils.isEmpty(gateway)) {
++            builder.setGateway(InetAddress.parseNumericAddress(gateway));
++        }
++        final String dns = SystemProperties.get(prefix + "dns");
++        if (!TextUtils.isEmpty(dns)) {
++            final ArrayList<InetAddress> dnsServers = new ArrayList<>();
++            for (String address : dns.split(",")) {
++                if (!TextUtils.isEmpty(address)) {
++                    dnsServers.add(InetAddress.parseNumericAddress(address));
++                }
++            }
++            if (!dnsServers.isEmpty()) {
++                builder.setDnsServers(dnsServers);
++            }
++        }
++        return new IpConfiguration.Builder().setStaticIpConfiguration(builder.build()).build();
++    }
++
+     /**
+      * Returns the reason for tracking an interface.
+      *

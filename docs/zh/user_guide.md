@@ -12,7 +12,7 @@
 ## 环境准备
 
 - 目标主机aarch64，KVM可用，具备root权限。
-- 已安装`dnsmasq`、`iptables`，可修改`net.ipv4.ip_forward`。
+- 已安装`iptables`，可修改`net.ipv4.ip_forward`。
 - 默认后端为`stratovirt`，先安装`stratovirt`与`qemu-img`（`qemu-img`用于把磁盘转成stratovirt需要的raw格式）：
 
   ```shell
@@ -105,7 +105,7 @@ sudo deploy/cvdctl.sh start a14
 
 显示相关参数（`--width`/`--height`/`--dpi`/`--refresh`）经bootconfig（`androidboot.lcd_*`）传给guest的HWC3 noop显示路径，默认720x1280@30、320dpi，可用对应环境变量`CVD_WIDTH`/`CVD_HEIGHT`/`CVD_DPI`/`CVD_REFRESH`替代。三项限制：
 
-- 仅对包含noop显示参数化补丁的新镜像生效，旧镜像仍固定720x1280@30、320dpi；
+- 仅在包含noop显示参数化补丁的镜像上生效；不包含该补丁时固定720x1280@30、320dpi；
 - 修改后需`stop`再`start`实例才生效；
 - 参数非法（非数字或0）时guest回落为默认值。
 
@@ -123,7 +123,7 @@ sudo deploy/cvdctl.sh start a15 --launch-mode vmm   # 只保留VMM，不启动so
 1. 版本目录缺少`bin/assemble_cvd`时，解压默认host包`<base>/hosts/<ver>.tar.gz`。
 2. 版本目录缺少`product/boot.img`时，解压默认镜像包`<base>/images/<ver>/*.zip`。
 3. 按全局唯一实例号创建`cvd-wtap-NN`、`cvd-mtap-NN`、`cvd-etap-NN`三个tap。
-4. 所有版本在客户机启动前自动执行host侧网络配置：tap地址、firewalld trusted区、dnsmasq（DHCP/DNS）、`ip_forward`与MASQUERADE。
+4. 所有版本在客户机启动前自动执行host侧网络配置：tap地址、firewalld trusted区、`ip_forward`与MASQUERADE；客户机地址由host按实例号预分配并经bootconfig下发。
 5. qemu后端自动把`etc/bootloader_aarch64/bootloader.qemu`复制为镜像目录下的`bootloader`。
 6. 调用`assemble_cvd`组装实例，再直接拉起qemu/stratovirt，不经过`launch_cvd`/`run_cvd`。
 7. `adb-tcp`方式下VMM拉起后启动host侧`socket_vsock_proxy`，将guest adbd映射为host的TCP端口，并放通firewalld对应端口；`vmm`方式跳过该步骤。
@@ -133,6 +133,44 @@ sudo deploy/cvdctl.sh start a15 --launch-mode vmm   # 只保留VMM，不启动so
 `start`在“配置生成 + VMM进程拉起”后返回（最多等待180秒），客户机仍在后台继续启动，通常1～3分钟就绪。
 
 多实例：实例号在三个版本间全局唯一，CID为实例号加2，tap与端口均按实例号区分，因此a14/a15/a16的多个实例可以同时运行。
+
+### 客户机网络与地址分配
+
+每个实例使用独立子网，地址在客户机启动前由host按实例号静态分配，经bootconfig（`androidboot.eth1_static_*`）下发，由guest侧Connectivity以静态方式纳管`eth1`。
+
+|项|规则|实例号N=1示例|
+|---|---|---|
+|子网|`192.168.(97+N).0/24`|`192.168.98.0/24`|
+|host tap（`cvd-etap-NN`）|`.1`|`192.168.98.1`|
+|guest `eth1`|`.100/24`|`192.168.98.100/24`|
+|默认网关|`.1`|`192.168.98.1`|
+|DNS|`223.5.5.5`、`114.114.114.114`|同左|
+
+客户机内可用以下命令核对（adb目标按启动方式替换）：
+
+```shell
+adb -s <host-ip>:6520 shell getprop ro.boot.eth1_static_ip
+adb -s <host-ip>:6520 shell ip -br addr show eth1
+adb -s <host-ip>:6520 shell ip route show table eth1
+```
+
+**预期结果**（以实例号N=1为例，其余实例将`98`换成`97+N`）：
+
+- `getprop ro.boot.eth1_static_ip`输出`192.168.98.100/24`
+- `ip -br addr show eth1`输出中`eth1`状态为`UP`、地址为`192.168.98.100/24`：
+
+  ```output
+  eth1             UP             192.168.98.100/24
+  ```
+
+- `ip route show table eth1`输出包含子网路由与默认路由：
+
+  ```output
+  192.168.98.0/24 dev eth1 proto kernel scope link src 192.168.98.100
+  default via 192.168.98.1 dev eth1
+  ```
+
+三条命令输出均与上述一致，说明静态地址、接口地址与默认路由均已生效。
 
 ### 只启动VMM（vmm方式）
 
@@ -150,7 +188,7 @@ sudo deploy/cvdctl.sh start a15 --backend qemu --launch-mode vmm
 
 `vmm`方式的行为：
 
-- 仍执行`assemble_cvd`组装、tap与DHCP/NAT配置，并在客户机就绪后设置captive portal，只跳过`socket_vsock_proxy`。
+- 仍执行`assemble_cvd`组装、tap、静态地址与NAT配置，并在客户机就绪后设置captive portal，只跳过`socket_vsock_proxy`。
 - host上不监听adb TCP端口，`list`的`ADB`列为`-`、`MODE`列为`vmm`；adb只能走vsock（CID = 实例号 + 2，见“通过vsock连接（vmm方式）”），因此远端机器无法adb连接，也不能远端scrcpy投屏。
 - 客户机就绪（`sys.boot_completed=1`）后，脚本自动执行`adb shell stop vsoc_input_service`。两种方式都不经过`run_cvd`，host侧没有vsock输入监听（7000/7100），该服务连接失败会反复崩溃，累计4次后init置位`sys.init.updatable_crashing`，连带杀掉WebView等进程（表现为浏览器或应用刚打开就退出），不能省略这一步。
 - 停止方式：`sudo deploy/cvdctl.sh stop <实例ID>`，会结束VMM并回收tap与网络配置。
@@ -178,7 +216,7 @@ sudo deploy/cvdctl.sh stop a14-1
 sudo deploy/cvdctl.sh stop all
 ```
 
-`stop`只处理指定实例：停止host侧`socket_vsock_proxy`与captive portal等待任务、结束VMM进程、回收该实例的tap与网络配置（DHCP/NAT）、关闭firewalld中该实例的adb TCP端口，并删除`<实例根目录>`与状态文件。
+`stop`只处理指定实例：停止host侧`socket_vsock_proxy`与captive portal等待任务、结束VMM进程、回收该实例的tap与网络配置（静态地址/NAT）、关闭firewalld中该实例的adb TCP端口，并删除`<实例根目录>`与状态文件。
 
 ### 日志与状态
 
@@ -294,7 +332,7 @@ scrcpy -s <host-ip>:6520
 
 - **提示找不到`assemble_cvd`**：host包不完整或未放到`<base>/hosts/<ver>.tar.gz`，重新编译并放置host包后重试。
 - **`start`返回超时**：默认等待180秒，超时表示配置或VMM进程未拉起；查看`<实例根目录>/launch.log`末尾的报错。客户机自身启动较慢时，`start`返回后继续用`adb`判断就绪即可。
-- **客户机无法访问公网**：确认`cvd-etap-NN`已配置网关地址、firewalld中位于trusted区、dnsmasq进程在运行；a14/a15/a16都需要host侧网络配置就绪后客户机才能获得DHCP地址与默认路由。
+- **客户机无法访问公网**：先在客户机确认`getprop ro.boot.eth1_static_ip`有值、`ip -br addr show eth1`为`192.168.(97+N).100/24`、`ip route show table eth1`含`default via 192.168.(97+N).1`；再在host确认`cvd-etap-NN`已配置`.1`地址、firewalld中位于trusted区、`net.ipv4.ip_forward=1`且已添加MASQUERADE。
 - **同一实例号端口冲突**：实例号全局唯一，端口随实例号递增；如需并存更多实例，先`list`确认已占用的实例号。
 - **stratovirt后端启动失败**：确认`stratovirt`与`qemu-img`可用，且版本目录中存在`etc/bootloader_aarch64/bootloader.stratovirt`。
 - **远端无法adb连接**：先在本机执行`ss -ltnp | grep 6520`确认`socket_vsock_proxy`已监听；再确认firewalld与云安全组放通了`6520+N-1`。若内网可连而公网refused，说明公网IP未做端口映射（EIP需在网关把该端口映射到本机），与实例本身无关。
