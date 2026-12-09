@@ -29,7 +29,8 @@
 #                     a15/16-> secure_env
 #                     a14 的 secure_env 裁剪是后续 patch 的前提，始终应用，不受该开关影响
 #                     true : 应用当前全部补丁（最新状态）
-#                     false: 只保留 afc2be3 基线已有的补丁，AOSP 源码回到该基线状态
+#                     false: 按白名单只应用 afc2be3 基线实际生效的补丁，并叠加 PR #510，
+#                            AOSP 源码回到该基线叠加后的状态；之后新增的补丁默认不应用
 #                            （仅影响 AOSP 补丁集，host 脚本与文档不受影响）
 #
 # Examples:
@@ -320,32 +321,92 @@ fi
 #
 # --trim-host-processes 同时决定 AOSP 补丁集的形态：
 #   true : 应用全部最新补丁（当前状态）
-#   false: 只保留 afc2be3 已有的补丁，回到该基线的 AOSP 源码状态
+#   false: 只应用下面的基线白名单，回到 afc2be3 基线并叠加 PR #510 的 AOSP 源码状态
+#
+# trim=false 白名单：afc2be3 基线实际生效的补丁（相对版本补丁根目录），
+# 并叠加 PR #510（a15/a16 恢复 host adb）的修改：
+# - a15/a16 不再应用 remove-host-adb，改为应用 openscreen 非以太网链路地址补丁。
+# 采用白名单后，新增补丁默认不应用，无需再同步维护跳过清单。
+# - a14 的 0012 在 trim=true 分支改名为 *-legacy.patch，基线语义不变。
+# - a15/a16 的 trim-secure-env 补丁在基线默认不应用，故不在白名单内。
+BASELINE_PATCHES=()
+case "$ANDROID_VERSION" in
+    a14) BASELINE_PATCHES=(
+        "art/art-0001-fix-webview-zygote-crash.patch"
+        "device/generic/goldfish-opengl/device-generic-goldfish-opengl-0001-sf-init-by-noop.patch"
+        "device/google/cuttlefish/device-google-cuttlefish-0001-enable-e2b.patch"
+        "device/google/cuttlefish/device-google-cuttlefish-0002-trim-secure-env.patch"
+        "device/google/cuttlefish/device-google-cuttlefish-0003-adapt-qemu-audio.patch"
+        "device/google/cuttlefish/device-google-cuttlefish-0004-trim-host-processes.patch"
+        "device/google/cuttlefish/device-google-cuttlefish-0005-trim-log-monitoring.patch"
+        "device/google/cuttlefish/device-google-cuttlefish-0006-trim-process-restarter.patch"
+        "device/google/cuttlefish/device-google-cuttlefish-0007-trim-wifi-hwsim.patch"
+        "device/google/cuttlefish/device-google-cuttlefish-0008-trim-webrtc.patch"
+        "device/google/cuttlefish/device-google-cuttlefish-0009-configurable-adb-guest-port.patch"
+        "device/google/cuttlefish/device-google-cuttlefish-0010-fix-modem-client-lifetime.patch"
+        "device/google/cuttlefish/device-google-cuttlefish-0011-build-stratovirt-bootloader.patch"
+        "device/google/cuttlefish/device-google-cuttlefish-0012-keep-static-eth-running-legacy.patch"
+        "device/google/cuttlefish/device-google-cuttlefish-0013-enable-print.patch"
+        "frameworks/base/frameworks-base-0001-fix-anr-cpu-tracker-race.patch"
+        "hardware/google/camera/hardware-google-camera-0001-inject-img.patch"
+        "packages/modules/adb/packages-modules-adb-0001-configurable-adb-tcp-port.patch"
+        "u-boot/u-boot-0001-add-stratovirt-arm64-bootloader.patch"
+    ) ;;
+    a15) BASELINE_PATCHES=(
+        "device/google/cuttlefish/device-google-cuttlefish-0001-enable-e2b.patch"
+        "device/google/cuttlefish/device-google-cuttlefish-0002-trim-host.patch"
+        "device/google/cuttlefish/device-google-cuttlefish-0003-log-monitoring.patch"
+        "device/google/cuttlefish/device-google-cuttlefish-0005-configurable-adb-guest-port.patch"
+        "device/google/cuttlefish/device-google-cuttlefish-0006-fix-socket-vsock-proxy-started-init.patch"
+        "device/google/cuttlefish/device-google-cuttlefish-0007-fix-modem-client-lifetime.patch"
+        "device/google/cuttlefish/device-google-cuttlefish-0008-build-stratovirt-bootloader.patch"
+        "device/google/cuttlefish/device-google-cuttlefish-0010-keep-static-eth-running.patch"
+        "external/openscreen/external-openscreen-0001-handle-non-ethernet-link-addresses.patch"
+        "hardware/google/camera/hardware-google-camera-0001-inject-img.patch"
+        "packages/modules/adb/packages-modules-adb-0001-configurable-adb-tcp-port.patch"
+        "u-boot/u-boot-0001-add-stratovirt-arm64-bootloader.patch"
+    ) ;;
+    a16) BASELINE_PATCHES=(
+        "device/google/cuttlefish/device-google-cuttlefish-0001-enable-e2b.patch"
+        "device/google/cuttlefish/device-google-cuttlefish-0002-trim-host.patch"
+        "device/google/cuttlefish/device-google-cuttlefish-0003-trim-log-monitoring.patch"
+        "device/google/cuttlefish/device-google-cuttlefish-0005-configurable-adb-guest-port.patch"
+        "device/google/cuttlefish/device-google-cuttlefish-0006-fix-modem-client-lifetime.patch"
+        "device/google/cuttlefish/device-google-cuttlefish-0007-build-stratovirt-bootloader.patch"
+        "device/google/cuttlefish/device-google-cuttlefish-0009-keep-static-eth-running.patch"
+        "external/openscreen/external-openscreen-0001-handle-non-ethernet-link-addresses.patch"
+        "hardware/google/camera/hardware-google-camera-0001-inject-img.patch"
+        "packages/modules/adb/packages-modules-adb-0001-configurable-adb-tcp-port.patch"
+        "u-boot/u-boot-0001-add-stratovirt-arm64-bootloader.patch"
+    ) ;;
+esac
+
+# 白名单自检：基线补丁改名/改编号后必须同步更新 BASELINE_PATCHES，避免 trim=false
+# 在无感知的情况下少应用补丁。
+if [ "$TRIM_HOST_PROCESSES" != "true" ]; then
+    for baseline in "${BASELINE_PATCHES[@]}"; do
+        if [ ! -f "$PATCH_ROOT/$baseline" ]; then
+            echo "ERROR: trim=false 白名单中的补丁不存在: $baseline"
+            echo "       若补丁已改名或改编号，请同步更新 build_cf.sh 中的 BASELINE_PATCHES。"
+            exit 1
+        fi
+    done
+fi
+
 should_skip_trim_patch() {
-    local rel_path="$1"
+    local rel_path="$1" baseline
     if [ "$TRIM_HOST_PROCESSES" = "true" ]; then
-        # 仅在 trim=false 下使用的历史兼容补丁
+        # legacy 补丁仅用于 trim=false 基线
         if [[ "$rel_path" == *legacy* ]]; then
             return 0
         fi
         return 1
     fi
-    # trim=false：跳过 afc2be3 之后新增的功能补丁
-    case "$rel_path" in
-        *configurable-noop-display*|*drop-static-eth*|*eth1-framework-network*|*bypass-oemlock-without-secure-env*)
-            return 0 ;;
-    esac
-    if [[ "$rel_path" == *trim-secure-env* ]]; then
-        # a14 的 secure_env 裁剪在基线中始终应用
-        if [ "$ANDROID_VERSION" = "a14" ]; then
-            return 1
-        fi
-        return 0
-    fi
-    if [[ "$rel_path" == *trim-config-server* ]]; then
-        return 0
-    fi
-    return 1
+    # trim=false：仅应用基线白名单内的补丁
+    for baseline in "${BASELINE_PATCHES[@]}"; do
+        [ "$baseline" = "$rel_path" ] && return 1
+    done
+    return 0
 }
 
 echo "  Applying patches..."
@@ -354,7 +415,7 @@ find "$PATCH_ROOT" -name '*.patch' -type f | sort | while read -r patch_file; do
     repo_subdir="$(dirname "$rel_path")"
     repo_absdir="$AOSP_ROOT/$repo_subdir"
     if should_skip_trim_patch "$rel_path"; then
-        echo "    Skipping: $rel_path (--trim-host-processes=false)"
+        echo "    Skipping: $rel_path (--trim-host-processes=$TRIM_HOST_PROCESSES)"
         continue
     fi
     echo "    Patching: $rel_path"
