@@ -449,7 +449,7 @@ diff --git a/redroid_arm64_only/BoardConfig.mk b/redroid_arm64_only/BoardConfig.
 index 21257a9..0b8c74a 100644
 --- a/redroid_arm64_only/BoardConfig.mk
 +++ b/redroid_arm64_only/BoardConfig.mk
-@@ -14,3 +14,8 @@ BOARD_SYSTEMIMAGE_PARTITION_RESERVED_SIZE := 16777216
+@@ -14,3 +14,7 @@ BOARD_SYSTEMIMAGE_PARTITION_RESERVED_SIZE := 16777216
  
  DEVICE_MANIFEST_FILE += device/redroid/manifest.xml
  
@@ -457,7 +457,6 @@ index 21257a9..0b8c74a 100644
 +# (hal_camera_default 域由 stock system/sepolicy 声明, 此目录仅补充
 +#  file_contexts 标注与 binder/属性授权, 全部为公共类型, 可独立编译)
 +BOARD_VENDOR_SEPOLICY_DIRS += device/google/cuttlefish/shared/camera/sepolicy
-+
 diff --git a/redroid_arm64_only/device.mk b/redroid_arm64_only/device.mk
 index aac7ddb..edc3649 100644
 --- a/redroid_arm64_only/device.mk
@@ -473,7 +472,7 @@ diff --git a/redroid_x86_64_only/BoardConfig.mk b/redroid_x86_64_only/BoardConfi
 index fa6252d..464378f 100755
 --- a/redroid_x86_64_only/BoardConfig.mk
 +++ b/redroid_x86_64_only/BoardConfig.mk
-@@ -17,3 +17,8 @@ BOARD_SYSTEMIMAGE_PARTITION_RESERVED_SIZE := 16777216
+@@ -17,3 +17,7 @@ BOARD_SYSTEMIMAGE_PARTITION_RESERVED_SIZE := 16777216
  
  DEVICE_MANIFEST_FILE += device/redroid/manifest.xml
  
@@ -481,7 +480,6 @@ index fa6252d..464378f 100755
 +# (hal_camera_default 域由 stock system/sepolicy 声明, 此目录仅补充
 +#  file_contexts 标注与 binder/属性授权, 全部为公共类型, 可独立编译)
 +BOARD_VENDOR_SEPOLICY_DIRS += device/google/cuttlefish/shared/camera/sepolicy
-+
 diff --git a/redroid_x86_64_only/device.mk b/redroid_x86_64_only/device.mk
 index a9a70f0..8228f0b 100644
 --- a/redroid_x86_64_only/device.mk

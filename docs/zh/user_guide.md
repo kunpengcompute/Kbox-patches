@@ -26,8 +26,7 @@
 获取Kbox CubeSandbox部署参考脚本
 
 ```bash
-mkdir -p ~/dependency
-cd ~/dependency
+mkdir -p ~/dependency && cd ~/dependency
 git clone https://gitcode.com/boostkit/Kbox-patches.git -b dev_AndroidSandbox
 ```
 

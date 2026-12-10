@@ -2,7 +2,7 @@ diff --git a/redroid.mk b/redroid.mk
 index 9511886..b9dd77b 100644
 --- a/redroid.mk
 +++ b/redroid.mk
-@@ -58,7 +58,32 @@ PRODUCT_PACKAGES += \
+@@ -58,7 +58,31 @@ PRODUCT_PACKAGES += \
  
  # Phone App required
  PRODUCT_PACKAGES += \
@@ -16,8 +16,7 @@ index 9511886..b9dd77b 100644
 +
 +# --- 以下为 telephony mock 集成 (redroid) ---
 +PRODUCT_PROPERTY_OVERRIDES += \
-+    ro.boot.modem_simulator_ports=1 \
-+    persist.gsm.operator.numericcph=46000
++    ro.boot.modem_simulator_ports=1
 +
 +PRODUCT_COPY_FILES += \
 +    frameworks/native/data/etc/android.hardware.telephony.calling.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/permissions/android.hardware.telephony.calling.xml \
@@ -37,3 +36,11 @@ index 9511886..b9dd77b 100644
  # WiFi required by SystemUI
  PRODUCT_PACKAGES += \
 
+diff --git a/redroid.prop b/redroid.prop
+--- a/redroid.prop
++++ b/redroid.prop
+@@ -8,3 +8,4 @@
+ ro.radio.noril=yes
+ 
+ debug.sf.nobootanimation=1
++persist.gsm.operator.numericcph=46000

@@ -29,7 +29,7 @@
   2) 其余操作（模板查询/删除、沙箱查询/删除、快照制作/查询/删除、回滚）——
      走 CubeAPI 的 E2B 兼容 HTTP 接口（Cube 官方 API）。
 
-  上述操作在 Cube 侧均有对应命令，等价用法见 ../guide/user_guide.md 第 5 章。
+  上述操作在 Cube 侧均有对应命令，等价用法见 ../docs/zh/user_guide.md 的「操作总览（速查表）」。
 
 环境变量：
   CUBE_API_URL    CubeAPI 地址，默认 http://127.0.0.1:3000

@@ -2,10 +2,11 @@ diff --git a/redroid.prop b/redroid.prop
 index f20de9a..23a9ffb 100644
 --- a/redroid.prop
 +++ b/redroid.prop
-@@ -8,3 +8,9 @@ persist.sys.fuse=1
+@@ -8,4 +8,10 @@
  ro.radio.noril=yes
  
  debug.sf.nobootanimation=1
+ persist.gsm.operator.numericcph=46000
 +
 +# Cube/redroid 云手机: 关闭 "deprecated target sdk" 兼容性警告弹窗。
 +# app(targetSdk<23, 如 clipper targetSdk=0) 启动时该弹窗会抢走前台焦点,
