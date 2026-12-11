@@ -476,12 +476,12 @@ index 005d9f9..aaff627 100644
 +  std::string identityGsmImei = "867400022047199";
    const std::string identityGsmSvn = "01";
    const std::string information = "modem simulator";
-+  
++
 +  char propBuf[PROPERTY_VALUE_MAX] = {0};
 +  property_get("persist.sys.prop.writeimei", propBuf, NULL);
 +  int imeiLength = strlen(propBuf);
 +  if (imeiLength < MIN_IMEI_LENGTH || imeiLength > MAX_IMEI_LENGTH || !isDigits(propBuf)) {
-+  	property_set("persist.sys.prop.writeimei", "");
++	property_set("persist.sys.prop.writeimei", "");
 +  }else{
 +	identityGsmImei = propBuf;
 +  }
@@ -496,7 +496,7 @@ index 0000000..e420ef6
 @@ -0,0 +1,4 @@
 +service modem_simulator-daemon /system/bin/modem_simulator
 +	class main
-+	user root 
++	user root
 +	group root
 diff --git a/host/commands/modem_simulator/network_service.cpp b/host/commands/modem_simulator/network_service.cpp
 index d0c8689..6296241 100644

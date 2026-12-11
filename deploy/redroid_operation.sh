@@ -17,7 +17,7 @@
 # redroid_operation.sh —— CubeSandbox（Cube + Redroid）模板与沙箱统一管理脚本
 #
 # 依赖：bash、curl、cubemastercli、python3（生成 multirun 请求 JSON 与格式化输出）。
-# 部署前提见 ../docs/zh/install_guide.md；完整用法文档见../docs/zh/user_guide.md。
+# 部署前提见 ../docs/zh/install_guide.md；完整用法文档见 ../docs/zh/user_guide.md。
 #
 # 配置文件 redroid_config.conf（与本脚本同目录，可用 --config 或环境变量
 # REDROID_CONFIG 指定其他文件），bash 键值格式，分两段：
@@ -140,7 +140,7 @@ redroid_operation.sh —— CubeSandbox（Cube + Redroid）模板与沙箱管理
 示例：
   bash redroid_operation.sh health
   bash redroid_operation.sh template-create --alias android14-4c8g
-  bash redroid_operation.sh template-create --alias android14-4c8g --image 127.0.0.1:5000/redroid:14.0.0_r75_arm64_only_zp
+  bash redroid_operation.sh template-create --alias android14-4c8g --image 127.0.0.1:5000/redroid:14.0.0_r75_arm64_only
   bash redroid_operation.sh template-commit sbx-xxxxxxxxxxxxxxxxxxxxxxxx --alias android14-gms
   bash redroid_operation.sh sandbox-create --alias android14-4c8g
   bash redroid_operation.sh sandbox-create --alias android14-4c8g --count 5
@@ -153,7 +153,7 @@ redroid_operation.sh —— CubeSandbox（Cube + Redroid）模板与沙箱管理
   bash redroid_operation.sh sandbox-destroy sbx-xxxxxxxxxxxxxxxxxxxxxxxx
   bash redroid_operation.sh sandbox-destroy       # 交互模式：列出全部沙箱后按编号选择删除
 
-详细文档：../guide/redroid_user_guide.md
+详细文档：../docs/zh/user_guide.md
 EOF
     exit 0
 }
@@ -438,7 +438,7 @@ first_match() {
 # $1: 模板 ID（tpl-…）或快照 ID（snap-…）；可省略，省略时从配置 sandbox.source_id 读取
 # $2: 启动个数（默认 1）
 # $3: 并行启动数 runcc（默认 1，即串行；>1 时每批并行启动该个数的沙箱）
-# 说明：请求体取自配置文件的 sandbox 段（写法沿用 user_guide.md §5.2 验证过的内容），
+# 说明：请求体取自配置文件的 sandbox 段（写法沿用 ../docs/zh/user_guide.md 的「创建沙箱实例」中验证过的内容），
 #       脚本运行时把模板/快照 ID 注入 annotations 与 labels 两个
 #       cube.master.appsnapshot.template.id 键；redroid 必需注解
 #       cube.vm.cgroup.unified_hierarchy=false 若被误删会自动补回。
@@ -469,14 +469,14 @@ print(req.get("annotations", {}).get(TID, ""))' "$req")"
     if [ "$runcnt_full" -gt 0 ]; then
         line="$(run_cli multirun --norm --runcnt "$runcnt_full" --runcc "$runcc" "$req" 2>&1)" || {
             rm -f "$req"
-            die "沙箱启动失败（模板/快照：$tpl）。常见原因见 ../guide/user_guide.md 附录 B"
+            die "沙箱启动失败（模板/快照：$tpl）"
         }
         out+="$line"$'\n'
     fi
     if [ "$runcnt_rem" -gt 0 ]; then
         line="$(run_cli multirun --norm --runcnt 1 --runcc "$runcnt_rem" "$req" 2>&1)" || {
             rm -f "$req"
-            die "沙箱启动失败（模板/快照：$tpl）。常见原因见 ../guide/user_guide.md 附录 B"
+            die "沙箱启动失败（模板/快照：$tpl）"
         }
         out+="$line"$'\n'
     fi
@@ -548,7 +548,7 @@ cmd_template_create() {
     [ "${#args[@]}" -gt 0 ] || die "解析配置文件的 template 段失败"
 
     local out tpl
-    out="$(run_cli "${args[@]}")" || die "模板创建失败。常见原因见 ../guide/user_guide.md 附录 B（Cubelet 未就绪 / 节点未注册 / 镜像拉取超时）"
+    out="$(run_cli "${args[@]}")" || die "模板创建失败"
     printf '%s\n' "$out"
     tpl="$(first_match "$out" 'tpl-[0-9a-f]+')"
     if [ -n "$tpl" ]; then

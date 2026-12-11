@@ -37,10 +37,6 @@ sudo install -m 0755 -d /etc/apt/keyrings && sudo curl -fsSL https://download.do
   && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" \
   | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null \
   && sudo apt update && sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
-# 安装Go
-GO_VERSION=1.26.10 && curl -fsSL -o /tmp/go$GO_VERSION.linux-amd64.tar.gz https://go.dev/dl/go$GO_VERSION.linux-amd64.tar.gz \
-  && sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf /tmp/go$GO_VERSION.linux-amd64.tar.gz \
-  && echo 'export PATH=/usr/local/go/bin:$PATH' >> ~/.bashrc && . ~/.bashrc && go version
 # 安装repo工具（拉取AOSP源码用）
 sudo curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o /usr/local/bin/repo \
   && sudo chmod a+rx /usr/local/bin/repo && repo --version
@@ -129,7 +125,7 @@ bash ~/redroid-workspace/redroid-patches/apply-patch.sh ~/redroid-workspace/aosp
 ```bash
 cd ~/redroid-workspace/aosp-14
 source build/envsetup.sh
-lunch redroid_arm64_only-trunk_staging-userdebug
+lunch redroid_arm64_only-trunk_staging-user
 make -j"$(nproc)"
 ```
 
@@ -141,7 +137,7 @@ make -j"$(nproc)"
 
 ## 合入Kbox并编译Redroid镜像
 
-### 获取Kbox软件包
+### 软件包
 
 创建目录`~/redroid-workspace/kbox-bin/`
 
@@ -167,6 +163,10 @@ cp -r product_prebuilt ~/redroid-workspace/aosp-14/
 ```
 
 ### 编译Redroid镜像
+
+#### 硬件仿真和软渲染优化参数持久化配置（可选）
+
+硬件仿真持久化配置方法请参考用户指南（[硬件仿真设备参数配置](./user_guide.md#硬件仿真设备参数配置)）章节，软渲染优化参数持久化配置方法请参考用户指南（[软渲染优化参数配置](./user_guide.md#软渲染优化参数配置)）章节。
 
 #### 注入GMS（可选）
 

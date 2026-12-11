@@ -96,17 +96,6 @@ log() { echo -e "\033[1;32m$*\033[0m"; }
 warn() { echo -e "\033[1;33m警告: $*\033[0m" >&2; }
 die() { echo -e "\033[1;31m错误: $*\033[0m" >&2; exit 1; }
 
-# PVM 快照恢复对 cube-agent 的构建产物敏感：优先使用仓库内已验证的 agent，
-# 避免 bundle 每次按当前源码树重新编译出不同二进制（详见 docs/zh/install_guide.md）。
-VERIFIED_AGENT_BIN="$SCRIPT_DIR/../assets/cube-agent-verified"
-if [ -z "${ONE_CLICK_CUBE_AGENT_BIN:-}" ]; then
-    if [ -f "$VERIFIED_AGENT_BIN" ]; then
-        export ONE_CLICK_CUBE_AGENT_BIN="$VERIFIED_AGENT_BIN"
-    else
-        warn "未找到 $VERIFIED_AGENT_BIN，bundle 将重新编译 cube-agent（PVM 上可能触发快照恢复崩溃）"
-    fi
-fi
-
 append_meta() { # append_meta <KEY> <VALUE>
     echo "$1=$2" >>"$BUILD_META"
 }
