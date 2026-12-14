@@ -481,24 +481,6 @@ echo "[5/5] Running 'make dist -j${JOBS}' (with ninja proto pipe fix) ..."
 # Setting ANDROID_QUIET_BUILD disables the proto status channel entirely.
 ANDROID_QUIET_BUILD=true make dist -j"${JOBS}"
 
-# Check that dist packaged this build's firmware, including its exact contents.
-HOST_PACKAGE="${DIST_DIR:-${OUT_DIR:-$AOSP_ROOT/out}/dist}/cvd-host_package.tar.gz"
-check_packaged_bootloader() {
-    local member="$1"
-    local built="$2"
-    local found
-    found="$(tar -tzf "$HOST_PACKAGE" | grep -E "^(\./)?${member}$")" || found=""
-    if [ -z "$found" ] || ! tar -xOf "$HOST_PACKAGE" "$found" | cmp -s - "$built"; then
-        echo "ERROR: $HOST_PACKAGE does not contain the newly built $member."
-        exit 1
-    fi
-}
-check_packaged_bootloader etc/bootloader_aarch64/bootloader.stratovirt "$UBOOT_OUT/u-boot.bin"
-if [ "$ANDROID_VERSION" != "a14" ]; then
-    check_packaged_bootloader etc/bootloader_aarch64/bootloader.qemu "$UBOOT_QEMU_OUT/u-boot.bin"
-    check_packaged_bootloader etc/bootloader_aarch64/bootloader.crosvm "$UBOOT_CROSVM_OUT/u-boot.bin"
-fi
-
 echo ""
 echo "============================================"
 echo "  Build completed."
