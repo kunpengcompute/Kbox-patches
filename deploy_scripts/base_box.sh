@@ -761,6 +761,9 @@ function bb_create_build_prop() {
     bb_log_info "qemu.sf.lcd_density=${BUILD_DENSITY}"
     echo "ro.hardware.fps=${BUILD_FPS}" >> $BUILD_PROP
     bb_log_info "ro.hardware.fps=${BUILD_FPS}"
+    # VMI 编码 VPU 设备号：镜像内 ro.vmi.hardware.vpu=0，8.2.T7 引擎只接受 1/2/3，否则 VideoModule 启动失败
+    echo "ro.vmi.hardware.vpu=${VMI_HARDWARE_VPU:-3}" >> $BUILD_PROP
+    bb_log_info "ro.vmi.hardware.vpu=${VMI_HARDWARE_VPU:-3}"
     echo "ro.hardware.enableC2decode=0" >> $BUILD_PROP
     echo "ro.hardware.omxsoftdecode=0" >> $BUILD_PROP
     echo "sys.cpu.limited=0" >> $BUILD_PROP
@@ -1218,10 +1221,11 @@ function bb_create_box() {
     else
         for (( i=0; i<${#GPUS_RENDER[@]};i++ )); do
             local idx=$((`echo ${GPUS_RENDER:16}` - 128))
+            local vpu_idx=$(( (idx / 4) * 6 + (idx % 4) ))
             # docker额外启动参数
             EXTRA_RUN_OPTION+=" --device=/dev/pvr_sync:/dev/pvr_sync:rwm "
             EXTRA_RUN_OPTION+=" --device=/dev/ion-$idx:/dev/ion:rwm "
-            EXTRA_RUN_OPTION+=" --device=/dev/vpu$idx:/dev/vpu:rwm "
+            EXTRA_RUN_OPTION+=" --device=/dev/vpu$vpu_idx:/dev/vpu:rwm "
             RUN_OPTION+=" --device=${GPUS_RENDER[$i]}:/dev/dri/renderD$((128 + $i)):rwm "
         done
     fi
