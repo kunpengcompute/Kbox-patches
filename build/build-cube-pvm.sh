@@ -205,10 +205,6 @@ build_pvm_l1() {
 }
 
 # ===== 合入 PVM 内核源码补丁 =====
-# 约定：配置类修改直接写进 patchForKernel/<内核目录>/pvm_l2.config；
-#       只有源码级修改（如新增 ashmem 驱动）才做成 patch 放同目录下。
-# 幂等：可正向合入则合入；否则试反向 dry-run 判定为已合入并跳过；
-#       两者都不成立说明源码树不干净或版本不匹配，直接终止。
 apply_pvm_kernel_patches() {
     local patch_file applied=0
     [ -d "$PVM_KERNEL_PATCH_DIR" ] || return 0
@@ -267,8 +263,6 @@ build_pvm_l2() {
 }
 
 # ===== 校验 patchForCube 已合入 =====
-# 前置：源码级快速探测（Kbox patch 0001 的独有标志），避免白跑一次完整打包。
-# 后置：对打包产物里的 cubemastercli 实测 --probe-timeout-ms，作为硬门禁。
 # 说明：曾出现“源码树未打 patch 却打出了发布包”，导致模板创建报
 #       flag provided but not defined: -probe-timeout-ms。
 verify_patch_sources() {
@@ -283,9 +277,6 @@ verify_patch_sources() {
 }
 
 # ===== 自动合入 patchForCube =====
-# bundle/all 路径不经过 build-cube.sh 的 patch 步骤，且 zip 解出的源码树不是
-# git 仓（build-cube.sh patch 会直接拒绝），因此打包前在这里自行合入：
-# 已合入则跳过，未合入则按编号顺序应用（git 仓用 git apply，否则用 patch）。
 ensure_patchforcube() {
     local marker_file="$CUBE_SRC/CubeMaster/cmd/cubemastercli/commands/cubebox/template.go"
     [ -f "$marker_file" ] || die "源码树不完整: 缺少 $marker_file"
@@ -322,27 +313,31 @@ verify_bundle_artifacts() {
     log "  产物校验通过: cubemastercli 支持 --probe-timeout-ms"
 }
 
-# ===== 步骤 4：编译 PVM-ready 发布包（复用 build-cube.sh）=====
+# ===== 步骤 4：编译 PVM 发布包=====
+# 发布包的内核输入全部取自 PVM 源码编译产物（vmlinux-pvm）
+# 上游 build-vm-assets.sh 强制要求一份“普通内核”输入，这里用同一份 PVM L2
+# 内核顶替（包内 vmlinux-bm 与 vmlinux-pvm 内容相同）；该发布包仅用于 PVM 安装。
 build_bundle() {
-    log "[3/3] 编译 CubeSandbox PVM-ready 一键发布包"
+    log "[3/3] 编译 CubeSandbox PVM 发布包（独立打包）"
+    command -v docker >/dev/null || die "未找到 docker"
 
-    # 普通内核（builder 要求的 vmlinux）缺失时自动补编译，保证一条命令到黑
-    if [ ! -f "$CUBE_SRC/_output/kernel/$KERNEL_TARGET_ARCH/vmlinux" ]; then
-        log "  缺少普通 guest 内核，自动执行 build-cube.sh kernel"
-        "$SCRIPT_DIR/build-cube.sh" kernel
-    fi
-
-    # patchForCube 必须已合入，否则发布包不含 Kbox 增强功能（如 template 的
-    # --probe-timeout-ms，缺失会导致模板创建直接失败）。未合入时自动合入。
     ensure_patchforcube
     verify_patch_sources
 
-    # vmlinux-pvm 必须就位（否则发布包退化为普通方案）
     [ -f "$PVM_L2_ARTIFACT" ] \
         || die "缺少 $PVM_L2_ARTIFACT（先执行 pvm-l2 生成 vmlinux-pvm）"
 
-    log "  复用 build-cube.sh bundle 打包（vmlinux-pvm 走上游默认回退路径自动注入）"
-    "$SCRIPT_DIR/build-cube.sh" bundle
+    local build_env="$CUBE_SRC/deploy/one-click/build.env"
+    if [ ! -f "$build_env" ]; then
+        cp "$CUBE_SRC/deploy/one-click/build.env.example" "$build_env"
+        log "  已生成 $build_env（默认全部组件从源码编译）"
+    fi
+
+    export ONE_CLICK_CUBE_KERNEL_VMLINUX="$PVM_L2_ARTIFACT"
+    export ONE_CLICK_CUBE_KERNEL_PVM_VMLINUX="$PVM_L2_ARTIFACT"
+    log "  内核输入: $PVM_L2_ARTIFACT（普通内核与 PVM 内核为同一份）"
+
+    ( cd "$CUBE_SRC" && ./deploy/one-click/build-release-bundle-builder.sh )
 
     # 产物硬门禁：打包出的 cubemastercli 必须真的带 patch 功能
     verify_bundle_artifacts
