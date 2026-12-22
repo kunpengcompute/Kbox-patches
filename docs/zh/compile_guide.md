@@ -182,7 +182,7 @@ DAMON内核构建涉及的Android版本、内核版本与kernel_common分支配�
 - 安卓15/16的`modem_simulator`仍在host包内，但`deploy/cvdctl.sh`启动时固定传入`--enable_modem_simulator=false`，两种模式都不启动。
 - `kernel_log_monitor`、`logcat_receiver`、`tombstone_receiver`、`echo_server`、`metrics_service`、`pica`、`openwrt`/`openwrt_control_server`、`wmediumd`、`launch_streamer`、`screen_recording_server`、`nfc_connector`、`control_env_proxy_server`等由始终生效的裁剪patch关闭，与开关无关；`netsim`/`rootcanal`、`gnss_grpc_proxy`、`adb_connector`、`webrtc`由部署脚本的启动参数关闭。
 - 安卓15/16的U-Boot `u-boot-0002-bypass-oemlock-without-secure-env.patch`始终保留：有无`secure_env`都能正常启动。
-- 部署（请参见《[用户指南](user_guide.md)》）要求使用`true`编译的产物。
+- 若使用`true`编译的产物，请参见《[用户指南](user_guide.md)》进行部署使用。若使用`false`编译的产物，请参见[deploy/scripts/README.md](../../deploy/scripts/README.md)。
 
 ```shell
 ./build_cf.sh $AOSP_PATH a14 --trim-host-processes=true    # 精简 host 包

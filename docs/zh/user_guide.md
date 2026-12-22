@@ -23,7 +23,7 @@
 
 - 改用`--backend qemu`时无需安装上述软件：a15/a16使用host包内自带的qemu，a14使用系统`/usr/bin/qemu-system-aarch64`。
 - 已按《[编译指南](compile_guide.md)》编译出各版本的host包与镜像包，并按《编译指南》中的产物落位说明放置到部署根目录。
-- **前提条件**：用`deploy/cvdctl.sh`部署时，安卓镜像包与`cvd-host_package.tar.gz`必须使用`--trim-host-processes=true`编译（见《[编译指南](compile_guide.md)》的“host进程裁剪”）；未裁剪（`false`）的包不能使用`cvdctl.sh`。
+- **前提条件**：用`deploy/cvdctl.sh`部署时，安卓镜像包与`cvd-host_package.tar.gz`必须使用`--trim-host-processes=true`编译（见《[编译指南](compile_guide.md)》的“host进程裁剪”）。若使用未裁剪的镜像和Host二进制文件（`--trim-host-processes=false`，默认），请参见[deploy/scripts/README.md](../../deploy/scripts/README.md)。
 
 ## RPM安装
 

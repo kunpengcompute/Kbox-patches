@@ -29,7 +29,8 @@ Kbox-patches/
 ├── deploy/                           # 实例部署与启动脚本
 │   ├── backends/                     # qemu / stratovirt 后端
 │   ├── network/                      # host 侧网络配置
-│   └── cvdctl.sh                     # 实例管理入口
+│   ├── scripts/                      # --trim-host-processes=false：Android 14/15/16 启动脚本与 RPM 打包方式
+│   └── cvdctl.sh                     # --trim-host-processes=true：实例管理入口
 ├── docs/                             # 项目文档目录
 │   ├── LICENSE                       # 文档许可证（CC-BY 4.0）
 │   └── zh/                           # 中文文档目录
