@@ -44,46 +44,121 @@ sudo apt-get install python3-wheel python3-zipp python3-zope.interface
 sudo apt-get install python-is-python3 ninja-build autoconf
 ```
 
+编译`envd`需要Go版本不低于1.25.4（由`packages/envd/go.mod`中的`go 1.25.4`指定），`CGO_ENABLED=0`纯Go交叉编译，无需Android NDK或C工具链。若系统自带或`apt`安装的Go版本过低，可按以下步骤安装新版Go（以x86_64构建机、Go 1.26.10为例，可按需替换版本号）：
+
+```shell
+go version    # 确认版本，需不低于 1.25.4
+curl -fsSL https://go.dev/dl/go1.26.10.linux-amd64.tar.gz -o /tmp/go1.26.10.linux-amd64.tar.gz
+sudo rm -rf /usr/local/go
+sudo tar -C /usr/local -xzf /tmp/go1.26.10.linux-amd64.tar.gz
+export PATH=/usr/local/go/bin:$PATH
+go version
+```
+
+首次编译`envd`需能访问Go模块代理下载依赖；如网络受限可配置`GOPROXY`（例如`export GOPROXY=https://goproxy.cn,direct`）。
+
 ## 源码准备
 
-1. 从清华源下载AOSP源码：
+>![](public_sys-resources/icon-note.gif) **说明：** 
+>
+>本节及后续章节以`/home/cuttlefish-workspace`作为工作根目录示例，`aosp14`、`aosp15`、`aosp16`、`Kbox-patches`和`KASandbox`均平铺在该目录下，实际操作时请按实际路径替换：
+>
+>```text
+>/home/cuttlefish-workspace/
+>├── aosp14/            # 安卓14 AOSP 源码
+>├── aosp15/            # 安卓15 AOSP 源码
+>├── aosp16/            # 安卓16 AOSP 源码
+>├── Kbox-patches/      # 本仓库
+>└── KASandbox/         # envd 源码仓库（android 分支）
+>```
 
-   - 安卓14：`repo init -u https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/platform/manifest -b android-14.0.0_r28 --depth=1 --no-repo-verify`
-   - 安卓15：`repo init -u https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/platform/manifest -b android-15.0.0_r17 --depth=1 --no-repo-verify`
-   - 安卓16：`repo init -u https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/platform/manifest -b android-16.0.0_r4 --depth=1 --no-repo-verify`
+### 安装repo（Ubuntu）
 
-   初始化仓库完成后用`repo sync -j$(nproc)`拉取全量代码。
+Ubuntu下通过清华源下载repo启动脚本并加入`PATH`：
+
+```shell
+mkdir -p ~/bin
+curl -s https://mirrors.tuna.tsinghua.edu.cn/git/git-repo -o ~/bin/repo
+chmod a+rx ~/bin/repo
+export PATH=~/bin:$PATH
+# repo 启动脚本默认会从 gerrit.googlesource.com 下载自身源码，网络受限时会超时；改为清华源
+export REPO_URL=https://mirrors.tuna.tsinghua.edu.cn/git/git-repo
+```
+
+如需永久生效，可将上述`export PATH=~/bin:$PATH`和`export REPO_URL=https://mirrors.tuna.tsinghua.edu.cn/git/git-repo`追加到`~/.bashrc`。首次使用repo前需配置Git用户名与邮箱：
+
+```shell
+git config --global user.name "your-name"
+git config --global user.email "your-email@example.com"
+repo --version
+```
+
+### 下载AOSP源码
+
+1. 从清华源下载AOSP源码，分别初始化并同步各版本源码树：
+
+   ```shell
+   # 安卓14
+   mkdir -p /home/cuttlefish-workspace/aosp14
+   cd /home/cuttlefish-workspace/aosp14
+   repo init -u https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/platform/manifest -b android-14.0.0_r28 --depth=1 --no-repo-verify
+   repo sync -j$(nproc)
+
+   # 安卓15
+   mkdir -p /home/cuttlefish-workspace/aosp15
+   cd /home/cuttlefish-workspace/aosp15
+   repo init -u https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/platform/manifest -b android-15.0.0_r17 --depth=1 --no-repo-verify
+   repo sync -j$(nproc)
+
+   # 安卓16
+   mkdir -p /home/cuttlefish-workspace/aosp16
+   cd /home/cuttlefish-workspace/aosp16
+   repo init -u https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/platform/manifest -b android-16.0.0_r4 --depth=1 --no-repo-verify
+   repo sync -j$(nproc)
+   ```
 
 2. 拉取BoostCPH相关代码：
 
    ```shell
+   cd /home/cuttlefish-workspace
    git clone https://gitcode.com/boostkit/Kbox-patches.git -b dev_Cuttlefish
-   cd ./Kbox-patches/patchForCuttlefish
    ```
 
-3. 下载guest daemon二进制`envd-android-arm64`，放入`Kbox-patches/patchForCuttlefish/`下。
+3. 编译guest daemon二进制`envd-android-arm64`：从KASandbox仓库（<https://gitcode.com/openeuler/KASandbox/tree/android/packages/envd>）的`android`分支获取`packages/envd`源码后交叉编译，并将产物放入`/home/cuttlefish-workspace/Kbox-patches/patchForCuttlefish/`下：
+
+   ```shell
+   cd /home/cuttlefish-workspace
+   git clone -b android https://gitcode.com/openeuler/KASandbox.git
+   cd /home/cuttlefish-workspace/KASandbox/packages/envd
+   mkdir -p bin
+   CGO_ENABLED=0 GOOS=android GOARCH=arm64 go build -o bin/envd-android-arm64 .
+   cp bin/envd-android-arm64 /home/cuttlefish-workspace/Kbox-patches/patchForCuttlefish/envd-android-arm64
+   chmod +x /home/cuttlefish-workspace/Kbox-patches/patchForCuttlefish/envd-android-arm64
+   ```
 
 ## 编译安卓镜像
 
 **自动编译脚本**
 
-在`Kbox-patches/patchForCuttlefish/`目录下运行：
+在`/home/cuttlefish-workspace/Kbox-patches/patchForCuttlefish/`目录下运行（`/home/cuttlefish-workspace/aosp14`等为示例路径，对应各版本源码树）：
 
 ```shell
+cd /home/cuttlefish-workspace/Kbox-patches/patchForCuttlefish
+
 # 安卓14（默认）
-./build_cf.sh $AOSP_PATH
+./build_cf.sh /home/cuttlefish-workspace/aosp14
 
 # 安卓15
-./build_cf.sh $AOSP_PATH a15
+./build_cf.sh /home/cuttlefish-workspace/aosp15 a15
 
 # 安卓16
-./build_cf.sh $AOSP_PATH a16
+./build_cf.sh /home/cuttlefish-workspace/aosp16 a16
 ```
 
-脚本会自动准备固定版本的U-Boot源码到`$AOSP_PATH/u-boot/`，应用对应版本的patch，从源码编译bootloader、拷贝envd，并执行`make dist`生成完整镜像和Host工具包。
+脚本会自动准备固定版本的U-Boot源码到`<AOSP_PATH>/u-boot/`（例如`/home/cuttlefish-workspace/aosp14/u-boot/`），应用对应版本的patch，从源码编译bootloader、拷贝envd，并执行`make dist`生成完整镜像和Host工具包。
 
 - 安卓14：编译StratoVirt bootloader。
-- 安卓15/16：编译StratoVirt bootloader，并重新编译qemu/crosvm两个bootloader，替换`device/google/cuttlefish_prebuilts/bootloader/`下的预编译`u-boot.bin`（不再对预编译二进制做patch）。
+- 安卓15/16：编译StratoVirt bootloader；当`--trim-host-processes=true`时，还会重新编译qemu/crosvm两个bootloader，替换`device/google/cuttlefish_prebuilts/bootloader/`下的预编译`u-boot.bin`（不再对预编译二进制做patch）。
 
 `u-boot/`由脚本管理，重复构建会清理并重新应用补丁。
 
@@ -91,30 +166,39 @@ U-Boot默认使用AOSP自带的Clang；可通过`UBOOT_CLANG_BIN=/path/to/clang/
 
 **编译产物与落位**
 
-产物会生成在`$AOSP_PATH/out/dist/`目录下：
+产物生成在各版本源码树的`out/dist/`目录下，即示例中的`/home/cuttlefish-workspace/aosp14/out/dist/`、`/home/cuttlefish-workspace/aosp15/out/dist/`、`/home/cuttlefish-workspace/aosp16/out/dist/`。安卓14与安卓15/16的产物存在差异，如**表 1**所示。
 
-- `aosp_cf_arm64_only_phone-img-eng.android-build.zip`：安卓镜像包
-- `cvd-host_package.tar.gz`：Host工具包，包含本次源码编译的`etc/bootloader_aarch64/bootloader.stratovirt`；安卓15/16还包含`bootloader.qemu`和`bootloader.crosvm`
+**表 1** 各版本编译产物差异
 
-把产物按部署根目录`<base>`放好（以a14为例，a15/a16同理）：
+|安卓版本|镜像包|Host工具包|说明|
+|---|---|---|---|
+|14|`aosp_cf_arm64_only_phone-img-eng.android-build.zip`|`cvd-host_package.tar.gz`|lunch目标为`aosp_cf_arm64_only_phone-eng`；Host包包含本次源码编译的`etc/bootloader_aarch64/bootloader.stratovirt`，不含qemu/crosvm bootloader|
+|15/16|`aosp_cf_arm64_only_phone-img-android-build.zip`|`cvd-host_package.tar.gz`|lunch目标为`aosp_cf_arm64_only_phone-trunk_staging-eng`；Host包包含`bootloader.stratovirt`，且`--trim-host-processes=true`时还包含`bootloader.qemu`和`bootloader.crosvm`|
+
+>![](public_sys-resources/icon-note.gif) **说明：** 
+>
+>安卓15/16镜像包文件名中的后缀为`android-build`（而非安卓14的`eng`），拷贝产物时请按上表选择对应文件名。
+
+把产物按部署根目录`<base>`放好，以`<base>=/home/cuttlefish-workspace`、安卓14为例（安卓15/16替换为对应路径及上表中的镜像包文件名）：
 
 ```shell
-<base>/hosts/a14.tar.gz
-<base>/images/a14/aosp_cf_arm64_only_phone-img-eng.android-build.zip
+mkdir -p /home/cuttlefish-workspace/hosts /home/cuttlefish-workspace/images/a14
+cp /home/cuttlefish-workspace/aosp14/out/dist/cvd-host_package.tar.gz /home/cuttlefish-workspace/hosts/a14.tar.gz
+cp /home/cuttlefish-workspace/aosp14/out/dist/aosp_cf_arm64_only_phone-img-eng.android-build.zip /home/cuttlefish-workspace/images/a14/
 ```
 
 即host包重命名为`<ver>.tar.gz`放入`<base>/hosts/`，镜像zip放入`<base>/images/<ver>/`。`deploy/cvdctl.sh`会从这两个位置自动取用产物，启动方式请参见《[用户指南](user_guide.md)》：
 
 ```shell
-cd <base>/Kbox-patches
+cd /home/cuttlefish-workspace/Kbox-patches
 sudo deploy/cvdctl.sh start a14
 ```
 
 ## 可选编译参数
 
-以下参数可追加在`build_cf.sh`命令末尾，可组合使用，参数说明如**表 1**所示。
+以下参数可追加在`build_cf.sh`命令末尾，可组合使用，参数说明如**表 2**所示。
 
-**表 1** build_cf.sh可选编译参数
+**表 2** build_cf.sh可选编译参数
 
 |参数|作用|默认|
 |---|---|---|
@@ -125,8 +209,11 @@ sudo deploy/cvdctl.sh start a14
 
 在编译安卓镜像时加`--damon`参数，自动构建带`CONFIG_DAMON_RECLAIM=y`的自定义内核并替换预编译内核，实现guest内存主动回收。支持安卓14/15/16。
 
+在`/home/cuttlefish-workspace/Kbox-patches/patchForCuttlefish/`目录下运行：
+
 ```shell
-./build_cf.sh $AOSP_PATH a15 --damon
+cd /home/cuttlefish-workspace/Kbox-patches/patchForCuttlefish
+./build_cf.sh /home/cuttlefish-workspace/aosp15 a15 --damon
 ```
 
 不加`--damon`时行为与原版完全一致。
@@ -151,9 +238,9 @@ Kbox-patches/
 
 `build_cf.sh --damon`默认使用同级目录`../kernelForCuttlefish`，可用`KERNEL_ROOT`覆盖。内核源码与编译产物分别生成在`kernelForCuttlefish/src/`、`kernelForCuttlefish/out/`（已gitignore）。
 
-DAMON内核构建涉及的Android版本、内核版本与kernel_common分支配套关系如**表 2**所示。
+DAMON内核构建涉及的Android版本、内核版本与kernel_common分支配套关系如**表 3**所示。
 
-**表 2** DAMON内核配套版本
+**表 3** DAMON内核配套版本
 
 |Android版本|内核版本|kernel_common分支|`damon_reclaim.skip_anon`|
 |---|---|---|---|
@@ -167,9 +254,9 @@ DAMON内核构建涉及的Android版本、内核版本与kernel_common分支配�
 
 ### host进程裁剪（`--trim-host-processes`）
 
-`--trim-host-processes=true|false`控制host侧可选的组件裁剪，默认`false`。后端VMM（`qemu`/`stratovirt`）始终需要；host包中保留的组件如**表 3**所示，其中`socket_vsock_proxy`是否启动由`deploy/cvdctl.sh --launch-mode`决定（`adb-tcp`默认启动，`vmm`不启动）。
+`--trim-host-processes=true|false`控制host侧可选的组件裁剪，默认`false`。后端VMM（`qemu`/`stratovirt`）始终需要；host包中保留的组件如**表 4**所示，其中`socket_vsock_proxy`是否启动由`deploy/cvdctl.sh --launch-mode`决定（`adb-tcp`默认启动，`vmm`不启动）。
 
-**表 3** host进程裁剪保留范围
+**表 4** host进程裁剪保留范围
 
 |Android版本|`true`（裁剪）|`false`（默认）|
 |---|---|---|
@@ -184,9 +271,12 @@ DAMON内核构建涉及的Android版本、内核版本与kernel_common分支配�
 - 安卓15/16的U-Boot `u-boot-0002-bypass-oemlock-without-secure-env.patch`始终保留：有无`secure_env`都能正常启动。
 - 若使用`true`编译的产物，请参见《[用户指南](user_guide.md)》进行部署使用。若使用`false`编译的产物，请参见[deploy/scripts/README.md](../../deploy/scripts/README.md)。
 
+在`/home/cuttlefish-workspace/Kbox-patches/patchForCuttlefish/`目录下运行：
+
 ```shell
-./build_cf.sh $AOSP_PATH a14 --trim-host-processes=true    # 精简 host 包
-./build_cf.sh $AOSP_PATH a16 --trim-host-processes=true
+cd /home/cuttlefish-workspace/Kbox-patches/patchForCuttlefish
+./build_cf.sh /home/cuttlefish-workspace/aosp14 a14 --trim-host-processes=true    # 精简 host 包
+./build_cf.sh /home/cuttlefish-workspace/aosp16 a16 --trim-host-processes=true
 ```
 
 ## 修订记录
