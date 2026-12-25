@@ -806,15 +806,22 @@ L0：鲲鹏物理服务器
 #### 安装虚拟化组件
 
 ```bash
-dnf install -y qemu qemu-img libvirt libvirt-client edk2-aarch64 virt-install
-systemctl enable --now libvirtd
-virsh net-list --all            # default 需 active，否则 virsh net-start default
-```
+QEMU_V=8.2.0-96.oe2403sp3
+LIBVIRT_V=9.10.0-47.oe2403sp3
+QEMU_PKGS="qemu qemu-img qemu-hw-usb-host qemu-block-curl qemu-block-iscsi"
+SPECS="$(for p in $QEMU_PKGS; do printf '%s-%s ' "$p" "$QEMU_V"; done)libvirt-$LIBVIRT_V libvirt-client-$LIBVIRT_V edk2-aarch64 virt-install"
 
-qemu、libvirt、virt-install等组件统一升级到仓库最新版本，保证版本配套：
+if rpm -q qemu >/dev/null 2>&1; then
+  dnf install -y --allowerasing $SPECS # 如果环境已经存在组件，统一到固定版本
+else
+  dnf install -y $SPECS # 如果环境不存在组件，直接安装
+fi
 
-```bash
-dnf upgrade -y qemu qemu-img libvirt libvirt-client virt-install edk2-aarch64
+systemctl enable --now libvirtd  
+virsh net-list --all            # 预期输出 default active
+
+rpm -qa 'qemu*' --qf '%{VERSION}-%{RELEASE}\n' | sort -u # 预期输出 8.2.0-96.oe2403sp3
+virsh capabilities | grep "<domain type='kvm'/>" # 预期输出 <domain type='kvm'/>
 ```
 
 下载 `openEuler-24.03-LTS-SP3-aarch64-dvd.iso` 到 L0 的 `/home/` 选择Offline Standard ISO（下载页：<https://www.openeuler.org/zh/download/>）：
